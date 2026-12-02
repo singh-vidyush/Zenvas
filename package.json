@@ -3,19 +3,25 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "TeachIt local Excalidraw whiteboard for macOS",
+  "description": "TeachIt local whiteboard for teaching, sketching, and recording on macOS",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "desktop": "npm run build && electron .",
     "desktop:mac": "npm run build && electron-builder --mac dir dmg",
-    "preview": "vite preview --host 127.0.0.1",
-    "postinstall": "node scripts/copy-excalidraw-fonts.mjs"
+    "preview": "vite preview --host 127.0.0.1"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language-data": "^6.5.2",
+    "@marcusok/ppt-preview": "^0.1.8",
+    "codemirror": "^6.0.2",
+    "docx-preview": "^0.4.1"
+  },
   "devDependencies": {
-    "@excalidraw/excalidraw": "^0.18.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "electron": "^45.3.1",
@@ -37,21 +43,17 @@
       "package.json"
     ],
     "mac": {
-      "electronLanguages": ["en-US"],
+      "electronLanguages": [
+        "en-US"
+      ],
       "extendInfo": {
         "NSCameraUsageDescription": "TeachIt uses your camera to show an optional floating presenter view on the whiteboard recording.",
         "NSMicrophoneUsageDescription": "TeachIt uses your microphone to include your voice in whiteboard recordings."
       },
       "fileAssociations": [
         {
-          "ext": "excalidraw",
-          "name": "Excalidraw Drawing",
-          "role": "Editor",
-          "rank": "Alternate"
-        },
-        {
-          "ext": "excalidrawlib",
-          "name": "Excalidraw Library",
+          "ext": "teachitlib",
+          "name": "TeachIt Library",
           "role": "Editor",
           "rank": "Alternate"
         }
@@ -61,6 +63,12 @@
         "dmg"
       ],
       "category": "public.app-category.graphics-design"
-    }
+    },
+    "protocols": [
+      {
+        "name": "TeachIt saved canvas view",
+        "schemes": ["teachit"]
+      }
+    ]
   }
 }
