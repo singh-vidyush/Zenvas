@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/teachit-mark.svg" alt="TeachIt logo" width="112" height="112">
   <h1>TeachIt</h1>
-  <p><strong>Make the idea visible.</strong><br>A lightweight whiteboard for teaching, sketching, and recording what you know.</p>
+  <p><strong>Make the idea visible.</strong><br>A local whiteboard for teaching, sketching, and recording what you know.</p>
 
   <p>
     <a href="https://github.com/singh-vidyush/teachit/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
@@ -16,15 +16,15 @@
 
 ## Your canvas, ready for class
 
-TeachIt brings the familiar [Excalidraw](https://excalidraw.com/) drawing experience into a focused desktop app. Sketch a concept, bring in reusable libraries, and record a walkthrough—all from one local workspace.
+TeachIt is a desktop whiteboard built around its own canvas, with a code workspace beside it. Sketch ideas, reuse your own saved shapes, and record a walkthrough—all in one local app.
 
 ## Features
 
 | Draw | Reuse | Present |
 | --- | --- | --- |
-| Excalidraw canvas, drawing tools, shapes, and editing controls. | Import downloaded `.excalidrawlib` files, including multiple libraries at once. | Record the TeachIt window to MP4 with microphone audio and an optional movable, resizable camera preview. |
+| Infinite canvas, hand-drawn shapes, arrows, text, grouping, rotation, and undo/redo. | Save selected drawings into a TeachIt library, import or export `.teachitlib` files, and keep your work on this Mac. | Record the TeachIt window to MP4 with microphone audio and an optional movable, resizable camera preview. |
 
-Your board and imported libraries are stored locally. Camera and recording start only when you turn them on.
+TeachIt also includes a lightweight code workspace with a file browser, editor, and preview for supported languages. Switch the whole app between light and dark mode with one click. Open PDF, DOCX, and PPTX files from the workspace to preview them locally; presentations include slide navigation.
 
 ## Platform support
 
@@ -43,7 +43,7 @@ npm ci
 npm run dev
 ```
 
-Vite prints a local address to open in your browser. To run the desktop app during development:
+To run the desktop app during development:
 
 ```sh
 npm run desktop
@@ -61,8 +61,6 @@ Builds are written to `release/`. The current build script targets the Mac archi
 
 TeachIt captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled, and macOS requests screen recording, camera, and microphone access when needed.
 
-TeachIt does not provide Excalidraw.com features such as cloud sync, collaboration, or shareable links.
-
 ## Contributing
 
 TeachIt is free and open source, and contributions are welcome. Bug reports, feature ideas, documentation updates, and pull requests all help. Please open an [issue](https://github.com/singh-vidyush/teachit/issues) before larger changes so we can align on the approach.
@@ -72,6 +70,6 @@ TeachIt is free and open source, and contributions are welcome. Bug reports, fea
 3. Make your change and run `npm run build`.
 4. Open a pull request with a clear summary and, where useful, screenshots or reproduction steps.
 
-## License and credits
+## License
 
-TeachIt is released under the [MIT License](LICENSE). It uses the [`@excalidraw/excalidraw`](https://www.npmjs.com/package/@excalidraw/excalidraw) package. Excalidraw retains its own name, trademarks, and license. Excalidraw font assets are copied locally after dependency installation so the editor can work without fetching fonts from a CDN.
+TeachIt is released under the [MIT License](LICENSE).
