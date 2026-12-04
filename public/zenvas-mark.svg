@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Zenvas logo</title>
+  <rect width="120" height="120" rx="28" fill="#1B2238"/>
+  <circle cx="60" cy="60" r="34" stroke="#F4EFE6" stroke-width="9" stroke-linecap="round" stroke-dasharray="180 33.6" transform="rotate(-16.5 60 60)"/>
+  <circle cx="60" cy="60" r="28" stroke="#F4EFE6" stroke-opacity=".35" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="90 86" transform="rotate(40 60 60)"/>
+  <circle cx="84" cy="36" r="5.5" fill="#E0603A"/>
+</svg>

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "TeachIt local whiteboard for teaching, sketching, and recording on macOS",
+  "description": "Zenvas offline whiteboard for teaching, sketching, and visual thinking",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -50,14 +50,6 @@
         "NSCameraUsageDescription": "TeachIt uses your camera to show an optional floating presenter view on the whiteboard recording.",
         "NSMicrophoneUsageDescription": "TeachIt uses your microphone to include your voice in whiteboard recordings."
       },
-      "fileAssociations": [
-        {
-          "ext": "teachitlib",
-          "name": "TeachIt Library",
-          "role": "Editor",
-          "rank": "Alternate"
-        }
-      ],
       "target": [
         "dir",
         "dmg"

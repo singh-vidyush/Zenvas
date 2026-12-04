@@ -1,104 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
-import {
-  CaptureUpdateAction,
-  Excalidraw,
-  loadLibraryFromBlob,
-  mergeLibraryItems,
-  restore,
-  useHandleLibrary,
-} from "@excalidraw/excalidraw";
-import type {
-  AppState,
-  BinaryFiles,
-  ExcalidrawImperativeAPI,
-  LibraryItems,
-} from "@excalidraw/excalidraw/types";
-import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
-import type { LibraryPersistenceAdapter } from "@excalidraw/excalidraw/data/library";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { TeachItCanvas } from "./TeachItCanvas";
 
-const DATABASE = "excalidraw-whiteboard";
-const STORE = "scene";
-const SCENE_KEY = "current";
-const LIBRARY_KEY = "library-items";
-
-let databasePromise: Promise<IDBDatabase> | undefined;
-
-function openSceneStore(): Promise<IDBDatabase> {
-  if (databasePromise) return databasePromise;
-  databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Whiteboard storage is blocked."));
-  });
-  return databasePromise;
-}
-
-async function readScene() {
-  return readStoredValue(SCENE_KEY);
-}
-
-async function readStoredValue(key: string) {
-  const db = await openSceneStore();
-  return new Promise<unknown>((resolve, reject) => {
-    const request = db.transaction(STORE, "readonly").objectStore(STORE).get(key);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function writeStoredValue(key: string, value: unknown) {
-  const db = await openSceneStore();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readwrite");
-    transaction.objectStore(STORE).put(value, key);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-const libraryAdapter: LibraryPersistenceAdapter = {
-  async load() {
-    const libraryItems = (await readStoredValue(LIBRARY_KEY)) as LibraryItems | undefined;
-    return libraryItems ? { libraryItems } : null;
-  },
-  async save({ libraryItems }) {
-    await writeStoredValue(LIBRARY_KEY, libraryItems);
-  },
-};
-
-type SavedScene = {
-  elements: readonly OrderedExcalidrawElement[];
-  appState: Pick<
-    AppState,
-    | "currentItemBackgroundColor"
-    | "currentItemFillStyle"
-    | "currentItemFontFamily"
-    | "currentItemFontSize"
-    | "currentItemOpacity"
-    | "currentItemRoughness"
-    | "currentItemStrokeColor"
-    | "currentItemStrokeStyle"
-    | "currentItemStrokeWidth"
-    | "currentItemTextAlign"
-    | "gridModeEnabled"
-    | "gridSize"
-    | "scrollX"
-    | "scrollY"
-    | "theme"
-    | "viewBackgroundColor"
-    | "zoom"
-    | "zenModeEnabled"
-  >;
-  files: BinaryFiles;
-};
+const CodeWorkspace = lazy(() => import("./CodeWorkspace").then(({ CodeWorkspace: workspace }) => ({ default: workspace })));
 
 type DesktopBridge = {
-  onOpenFile: (callback: (file: { name: string; content: string }) => void) => () => void;
   startRecording: (mimeType: string) => Promise<{ cancelled?: boolean; error?: string }>;
   writeRecordingChunk: (data: ArrayBuffer) => Promise<void>;
   finishRecording: () => Promise<{ filePath: string | null }>;
@@ -111,6 +17,7 @@ function getDesktopBridge() {
 
 function CameraPreview({ stream }: { stream: MediaStream }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoReady, setVideoReady] = useState(false);
   const interaction = useRef<{
     mode: "drag" | "resize";
     startX: number;
@@ -124,7 +31,23 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
   const [size, setSize] = useState({ width: 240, height: 135 });
 
   useEffect(() => {
-    if (videoRef.current) videoRef.current.srcObject = stream;
+    const video = videoRef.current;
+    if (!video) return;
+    setVideoReady(false);
+    video.srcObject = stream;
+    const onReady = () => setVideoReady(true);
+    const onEnded = () => setVideoReady(false);
+    video.addEventListener("playing", onReady);
+    video.addEventListener("loadeddata", onReady);
+    stream.getVideoTracks().forEach((track) => track.addEventListener("ended", onEnded));
+    void video.play().catch((error: unknown) => {
+      console.error("Could not play the TeachIt camera preview.", error);
+    });
+    return () => {
+      video.removeEventListener("playing", onReady);
+      video.removeEventListener("loadeddata", onReady);
+      stream.getVideoTracks().forEach((track) => track.removeEventListener("ended", onEnded));
+    };
   }, [stream]);
 
   const onFramePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
@@ -196,6 +119,7 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
       onPointerCancel={stopInteraction}
     >
       <video ref={videoRef} className="teachit-camera-widget__video" autoPlay playsInline muted />
+      {!videoReady && <span className="teachit-camera-widget__status" role="status">Waiting for camera video…</span>}
       <div
         className="teachit-camera-widget__resize"
         role="slider"
@@ -207,212 +131,51 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
   );
 }
 
-function formatRecorderError(error: unknown) {
-  if (error instanceof DOMException && error.name === "NotAllowedError") {
-    return "Recording permission was denied. Allow TeachIt to use Screen Recording and Microphone in macOS Privacy & Security settings.";
+function formatRecorderError(error: unknown, purpose: "camera" | "recording" = "recording") {
+  const name = error instanceof Error ? error.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return purpose === "camera"
+      ? "Camera access is blocked. Allow TeachIt in System Settings → Privacy & Security → Camera, then restart TeachIt."
+      : "Recording permission was denied. Allow TeachIt to use Screen Recording and Microphone in macOS Privacy & Security settings.";
   }
-  if (error instanceof DOMException && error.name === "NotFoundError") {
-    return "TeachIt couldn't find a microphone or camera device.";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return purpose === "camera" ? "TeachIt couldn't find a camera. Check that a camera is connected." : "TeachIt couldn't find a microphone or camera device.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return purpose === "camera"
+      ? "The camera couldn't start. Close other apps using the camera, then try again."
+      : "A camera or microphone is busy. Close other apps using it and try again.";
   }
   return error instanceof Error ? error.message : "TeachIt couldn't start the recording.";
 }
 
-async function importLibrariesInto(api: ExcalidrawImperativeAPI, files: File[]) {
-  let items: LibraryItems = [];
-  const failures: string[] = [];
-
-  for (const file of files) {
-    try {
-      items = mergeLibraryItems(items, await loadLibraryFromBlob(file, "unpublished"));
-    } catch {
-      failures.push(file.name);
-    }
-  }
-
-  if (items.length > 0) {
-    await api.updateLibrary({
-      libraryItems: items,
-      merge: true,
-      openLibraryMenu: true,
-      defaultStatus: "unpublished",
-    });
-    api.setToast({
-      message: `Added ${items.length} library ${items.length === 1 ? "item" : "items"}`,
-      duration: 4000,
-    });
-  }
-  if (failures.length > 0) {
-    api.setToast({
-      message: `Couldn't import ${failures.length} file${failures.length === 1 ? "" : "s"}: ${failures.join(", ")}`,
-      closable: true,
-      duration: 7000,
-    });
-  }
-}
-
-type ImportLibraryButtonProps = {
-  api: ExcalidrawImperativeAPI | null;
-};
-
-function ImportLibraryButton({ api }: ImportLibraryButtonProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState(false);
-
-  const importFiles = async (files: FileList | File[]) => {
-    if (!api || files.length === 0) return;
-    setImporting(true);
-    try {
-      await importLibrariesInto(api, Array.from(files));
-    } catch (error) {
-      console.error("Could not add the selected Excalidraw libraries.", error);
-      api.setToast({ message: "TeachIt couldn't add those libraries.", closable: true });
-    } finally {
-      setImporting(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
-  };
-
-  return (
-    <div className="teachit-library-import">
-      <button
-        className="teachit-library-import__button"
-        type="button"
-        disabled={!api || importing}
-        onClick={() => inputRef.current?.click()}
-        title="Import one or more downloaded .excalidrawlib files"
-      >
-        {importing ? "Adding libraries…" : "Add library files"}
-      </button>
-      <input
-        ref={inputRef}
-        className="teachit-library-import__input"
-        type="file"
-        accept=".excalidrawlib,application/vnd.excalidrawlib+json"
-        multiple
-        aria-label="Choose Excalidraw library files"
-        onChange={(event) => {
-          if (event.currentTarget.files) void importFiles(event.currentTarget.files);
-        }}
-      />
-    </div>
-  );
-}
-
 export default function App() {
-  const [canvasMode, setCanvasMode] = useState<"excalidraw" | "teachit">("excalidraw");
-  const [initialData, setInitialData] = useState<unknown>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [codePanelOpen, setCodePanelOpen] = useState(false);
+  const [codePanelWidth, setCodePanelWidth] = useState(500);
+  const [darkMode, setDarkMode] = useState(() => {
+    try { return window.localStorage.getItem("teachit-theme") === "dark"; }
+    catch { return false; }
+  });
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [recordingState, setRecordingState] = useState<"idle" | "starting" | "recording" | "stopping">("idle");
   const [recordingNotice, setRecordingNotice] = useState("");
-  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
-  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingTracksRef = useRef<MediaStream[]>([]);
   const recordingWriteRef = useRef<Promise<void>>(Promise.resolve());
   const finalizingRecordingRef = useRef(false);
-  const pendingScene = useRef<SavedScene | null>(null);
-  const saveTimer = useRef<number | undefined>(undefined);
-  const idleSave = useRef<number | undefined>(undefined);
-
-  useHandleLibrary({ excalidrawAPI: api, adapter: libraryAdapter });
 
   useEffect(() => {
-    let active = true;
-    readScene()
-      .then((scene) => {
-        if (active) setInitialData(scene ?? {});
-      })
-      .catch((error) => {
-        console.warn("Could not restore the local whiteboard.", error);
-        if (active) setInitialData({});
-      })
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(saveTimer.current);
-      if (idleSave.current !== undefined && "cancelIdleCallback" in window) {
-        window.cancelIdleCallback(idleSave.current);
-      }
-    };
-  }, []);
-
+    document.documentElement.dataset.theme = darkMode ? "dark" : "light";
+    try { window.localStorage.setItem("teachit-theme", darkMode ? "dark" : "light"); }
+    catch { /* Keep theme switching available if storage is disabled. */ }
+  }, [darkMode]);
   useEffect(() => () => {
     cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     recordingTracksRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }, []);
 
-  useEffect(() => {
-    const desktop = (window as Window & { teachItDesktop?: DesktopBridge }).teachItDesktop;
-    if (!desktop) return;
-    return desktop.onOpenFile(({ name, content }) => {
-      try {
-        if (name.toLowerCase().endsWith(".excalidrawlib")) {
-          const currentApi = apiRef.current;
-          if (currentApi) {
-            void importLibrariesInto(currentApi, [new File([content], name)]).catch((error) => {
-              console.error("Could not add the opened Excalidraw library.", error);
-              currentApi.setToast({ message: "TeachIt couldn't add that library.", closable: true });
-            });
-          }
-          return;
-        }
-        const parsed: unknown = JSON.parse(content);
-        if (
-          !parsed ||
-          typeof parsed !== "object" ||
-          (parsed as { type?: unknown }).type !== "excalidraw" ||
-          !Array.isArray((parsed as { elements?: unknown }).elements) ||
-          !apiRef.current
-        ) {
-          throw new Error("This file is not a valid Excalidraw drawing.");
-        }
-        const restored = restore(parsed as ImportedDataState, apiRef.current.getAppState(), null, {
-          refreshDimensions: true,
-        });
-        if (Object.values(restored.files).length) {
-          apiRef.current.addFiles(Object.values(restored.files));
-        }
-        apiRef.current.updateScene({
-          elements: restored.elements,
-          appState: restored.appState,
-          captureUpdate: CaptureUpdateAction.NEVER,
-        });
-        apiRef.current.history.clear();
-      } catch (error) {
-        console.error("Could not open the selected Excalidraw file.", error);
-          window.alert("TeachIt couldn't open that file. Choose a valid .excalidraw drawing or .excalidrawlib library.");
-      }
-    });
-  }, []);
-
-  const scheduleSave = (scene: SavedScene) => {
-    pendingScene.current = scene;
-    window.clearTimeout(saveTimer.current);
-    if (idleSave.current !== undefined && "cancelIdleCallback" in window) {
-      window.cancelIdleCallback(idleSave.current);
-    }
-    saveTimer.current = window.setTimeout(() => {
-      const save = () => {
-        const currentScene = pendingScene.current;
-        pendingScene.current = null;
-        if (currentScene) {
-          void writeStoredValue(SCENE_KEY, currentScene).catch((error) =>
-            console.warn("Could not save the local whiteboard.", error),
-          );
-        }
-      };
-      if ("requestIdleCallback" in window) {
-        idleSave.current = window.requestIdleCallback(save, { timeout: 1800 });
-      } else {
-        save();
-      }
-    }, 900);
-  };
 
   const toggleCamera = async () => {
     if (cameraStreamRef.current) {
@@ -422,6 +185,7 @@ export default function App() {
       return;
     }
     try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable in this TeachIt session. Restart the Mac app and try again.");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
@@ -434,7 +198,7 @@ export default function App() {
       setCameraStream(stream);
       setRecordingNotice("");
     } catch (error) {
-      setRecordingNotice(formatRecorderError(error));
+      setRecordingNotice(formatRecorderError(error, "camera"));
     }
   };
 
@@ -587,67 +351,38 @@ export default function App() {
   );
 
   return (
-    <main className="whiteboard">
-      {canvasMode === "teachit" ? (
+    <main className={`whiteboard${darkMode ? " is-dark" : ""}`}>
+      <div
+        className={`teachit-native-layout${codePanelOpen ? " has-code-panel" : ""}`}
+        style={{ "--teachit-code-width": `${codePanelWidth}px` } as CSSProperties}
+      >
         <TeachItCanvas
           actions={(
             <div className="teachit-toolbar-actions">
-              <button className="teachit-action-button" type="button" onClick={() => setCanvasMode("excalidraw")}>
-                Back to Excalidraw preview
-              </button>
+              <button
+                className={`teachit-action-button${darkMode ? " is-active" : ""}`}
+                type="button"
+                aria-pressed={darkMode}
+                onClick={() => setDarkMode((enabled) => !enabled)}
+                title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              >{darkMode ? "Light mode" : "Dark mode"}</button>
+              <button
+                className={`teachit-action-button${codePanelOpen ? " is-active" : ""}`}
+                type="button"
+                aria-pressed={codePanelOpen}
+                onClick={() => setCodePanelOpen((open) => !open)}
+              >Code</button>
               {mediaActions}
             </div>
           )}
+          darkMode={darkMode}
         />
-      ) : loaded ? (
-        <Excalidraw
-          initialData={initialData as never}
-          excalidrawAPI={(api) => {
-            apiRef.current = api;
-            setApi(api);
-          }}
-          libraryReturnUrl={`${window.location.origin}${window.location.pathname}`}
-          renderTopRightUI={() => (
-            <div className="teachit-toolbar-actions">
-              <button className="teachit-action-button" type="button" onClick={() => setCanvasMode("teachit")}>
-                Try TeachIt Canvas
-              </button>
-              <ImportLibraryButton api={api} />
-              {mediaActions}
-            </div>
-          )}
-          onChange={(elements, appState, files) => {
-            scheduleSave({
-              elements,
-              appState: {
-                currentItemBackgroundColor: appState.currentItemBackgroundColor,
-                currentItemFillStyle: appState.currentItemFillStyle,
-                currentItemFontFamily: appState.currentItemFontFamily,
-                currentItemFontSize: appState.currentItemFontSize,
-                currentItemOpacity: appState.currentItemOpacity,
-                currentItemRoughness: appState.currentItemRoughness,
-                currentItemStrokeColor: appState.currentItemStrokeColor,
-                currentItemStrokeStyle: appState.currentItemStrokeStyle,
-                currentItemStrokeWidth: appState.currentItemStrokeWidth,
-                currentItemTextAlign: appState.currentItemTextAlign,
-                gridModeEnabled: appState.gridModeEnabled,
-                gridSize: appState.gridSize,
-                scrollX: appState.scrollX,
-                scrollY: appState.scrollY,
-                theme: appState.theme,
-                viewBackgroundColor: appState.viewBackgroundColor,
-                zoom: appState.zoom,
-                zenModeEnabled: appState.zenModeEnabled,
-              },
-              files,
-            });
-          }}
-        />
-      ) : (
-        <div className="loading" aria-label="Loading whiteboard">
-          <span className="loading-mark" />
-        </div>
-      )}
+        {codePanelOpen && (
+          <Suspense fallback={<aside className="teachit-code-panel teachit-code-loading">Loading code workspace…</aside>}>
+            <CodeWorkspace width={codePanelWidth} onWidthChange={setCodePanelWidth} onClose={() => setCodePanelOpen(false)} darkMode={darkMode} />
+          </Suspense>
+        )}
+      </div>
       {cameraStream && <CameraPreview stream={cameraStream} />}
       {recordingNotice && <div className="teachit-recording-notice" role="status" aria-live="polite">{recordingNotice}</div>}
     </main>
