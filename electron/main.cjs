@@ -1,12 +1,24 @@
 const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, net, protocol, session } = require("electron");
+const { spawn } = require("node:child_process");
+const os = require("node:os");
 const { once } = require("node:events");
+const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const { createWriteStream } = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-// Keep the existing local boards made by the first app build after the rename.
-app.setPath("userData", path.join(app.getPath("appData"), "excalidraw-whiteboard"));
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+
+// Move existing local app data into TeachIt's own app-data directory.
+const appDataRoot = app.getPath("appData");
+const legacyDataPath = path.join(appDataRoot, "excalidraw-whiteboard");
+const teachItDataPath = path.join(appDataRoot, "TeachIt");
+if (!fsSync.existsSync(teachItDataPath) && fsSync.existsSync(legacyDataPath)) {
+  fsSync.renameSync(legacyDataPath, teachItDataPath);
+}
+app.setPath("userData", teachItDataPath);
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -21,12 +33,353 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const appRoot = path.resolve(app.getAppPath(), "dist");
-const supportedFile = (filePath) => [".excalidraw", ".excalidrawlib"].includes(path.extname(filePath).toLowerCase());
 let mainWindow;
 let windowReady = false;
-const queuedSceneFiles = [];
 let recordingWriter;
 let recordingPath;
+let selectedWorkspacePath;
+
+const WORKSPACE_SETTINGS = path.join(app.getPath("userData"), "ide-workspace.json");
+const MAX_WORKSPACE_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_DOCUMENT_PREVIEW_BYTES = 50 * 1024 * 1024;
+const IGNORED_WORKSPACE_ENTRIES = new Set([".git", "node_modules", ".DS_Store"]);
+const MAX_PROGRAM_RUNTIME_MS = 30_000;
+const MAX_PROGRAM_OUTPUT_CHARS = 100_000;
+
+function runtimeEnvironment(root) {
+  const searchPath = [
+    ...(process.env.PATH ?? "").split(path.delimiter),
+    path.join(root, "node_modules", ".bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/Library/Frameworks/Python.framework/Versions/Current/bin",
+  ].filter(Boolean);
+  return {
+    ...process.env,
+    PATH: [...new Set(searchPath)].join(path.delimiter),
+    CI: "1",
+  };
+}
+
+async function findExecutable(candidates, env) {
+  const searchPath = (env.PATH ?? "").split(path.delimiter);
+  for (const candidate of candidates) {
+    for (const directory of searchPath) {
+      const target = path.join(directory, candidate);
+      try {
+        await fs.access(target, require("node:fs").constants.X_OK);
+        return target;
+      } catch {
+        // Keep checking the remaining common runtime locations.
+      }
+    }
+  }
+  return null;
+}
+
+function runProcess(command, args, { cwd, env, timeoutMs = MAX_PROGRAM_RUNTIME_MS }) {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let settled = false;
+    let forceKillTimer;
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      shell: false,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const append = (current, chunk) => `${current}${chunk.toString("utf8")}`.slice(-MAX_PROGRAM_OUTPUT_CHARS);
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
+      resolve({ stdout, stderr, ...result, timedOut });
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGTERM");
+        else child.kill("SIGTERM");
+      } catch {
+        child.kill("SIGTERM");
+      }
+      forceKillTimer = setTimeout(() => {
+        try {
+          if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGKILL");
+          else child.kill("SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }, 1_000);
+      forceKillTimer.unref();
+    }, timeoutMs);
+    child.stdout.on("data", (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on("data", (chunk) => { stderr = append(stderr, chunk); });
+    child.once("error", (error) => finish({ exitCode: -1, stderr: `${stderr}${error.message}` }));
+    child.once("close", (exitCode, signal) => finish({ exitCode: exitCode ?? -1, signal }));
+  });
+}
+
+async function runWorkspaceProgram(root, relativePath) {
+  const extension = path.extname(relativePath).slice(1).toLowerCase();
+  const target = resolveWorkspacePath(root, relativePath);
+  const stats = await fs.lstat(target);
+  if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAX_WORKSPACE_FILE_BYTES) {
+    throw new Error("TeachIt can run regular source files up to 2 MB from the selected project folder.");
+  }
+  const realTarget = await fs.realpath(target);
+  const relative = path.relative(root, realTarget);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("That source file is outside the selected project folder.");
+  }
+
+  const env = runtimeEnvironment(root);
+  const fileName = path.relative(root, target);
+  const sourceDirectory = path.dirname(target);
+  let candidates;
+  let args;
+  let displayCommand;
+  let tempDirectory;
+
+  if (["py", "pyw"].includes(extension)) {
+    candidates = ["python3", "python"];
+    args = [target];
+    displayCommand = `python3 ${fileName}`;
+  } else if (["js", "mjs", "cjs"].includes(extension)) {
+    candidates = ["node"];
+    args = [target];
+    displayCommand = `node ${fileName}`;
+  } else if (["java"].includes(extension)) {
+    candidates = ["java"];
+    args = [target];
+    displayCommand = `java ${fileName}`;
+  } else if (extension === "c") {
+    candidates = ["clang", "gcc"];
+    displayCommand = `clang -std=c17 ${fileName} && run`;
+    tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
+    args = ["-std=c17", target, "-o", path.join(tempDirectory, "program")];
+  } else if (["cc", "cpp", "cxx"].includes(extension)) {
+    candidates = ["clang++", "g++"];
+    displayCommand = `clang++ -std=c++17 ${fileName} && run`;
+    tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
+    args = ["-std=c++17", target, "-o", path.join(tempDirectory, "program")];
+  } else if (extension === "rs") {
+    candidates = ["rustc"];
+    displayCommand = `rustc ${fileName} && run`;
+    tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
+    args = [target, "-o", path.join(tempDirectory, "program")];
+  } else if (extension === "rb") {
+    candidates = ["ruby"];
+    args = [target];
+    displayCommand = `ruby ${fileName}`;
+  } else if (extension === "swift") {
+    candidates = ["swift"];
+    args = [target];
+    displayCommand = `swift ${fileName}`;
+  } else if (extension === "go") {
+    candidates = ["go"];
+    args = ["run", target];
+    displayCommand = `go run ${fileName}`;
+  } else if (extension === "php") {
+    candidates = ["php"];
+    args = [target];
+    displayCommand = `php ${fileName}`;
+  } else if (["ts", "tsx", "jsx"].includes(extension)) {
+    candidates = ["tsx"];
+    args = [target];
+    displayCommand = `tsx ${fileName}`;
+  } else {
+    throw new Error(`TeachIt can edit .${extension || "unknown"} files, but does not have a run command for that language yet.`);
+  }
+
+  try {
+    const command = await findExecutable(candidates, env);
+    if (!command) {
+      const expected = candidates.join(" or ");
+      throw new Error(`Cannot run ${fileName}: install ${expected} and make it available on PATH, then restart TeachIt.`);
+    }
+    if (tempDirectory) {
+      const compiled = await runProcess(command, args, { cwd: sourceDirectory, env });
+      if (compiled.exitCode !== 0 || compiled.timedOut) {
+        return { ...compiled, command: displayCommand };
+      }
+      const executable = path.join(tempDirectory, "program");
+      const executed = await runProcess(executable, [], { cwd: root, env });
+      return {
+        ...executed,
+        stdout: `${compiled.stdout}${executed.stdout}`,
+        stderr: `${compiled.stderr}${executed.stderr}`,
+        command: displayCommand,
+      };
+    }
+    return { ...await runProcess(command, args, { cwd: root, env }), command: displayCommand };
+  } finally {
+    if (tempDirectory) await fs.rm(tempDirectory, { recursive: true, force: true });
+  }
+}
+
+async function getWorkspaceRoot() {
+  if (!selectedWorkspacePath) {
+    try {
+      const settings = JSON.parse(await fs.readFile(WORKSPACE_SETTINGS, "utf8"));
+      if (typeof settings.path === "string") selectedWorkspacePath = settings.path;
+    } catch {
+      return null;
+    }
+  }
+  if (!selectedWorkspacePath) return null;
+  try {
+    const root = await fs.realpath(selectedWorkspacePath);
+    if (!(await fs.stat(root)).isDirectory()) return null;
+    selectedWorkspacePath = root;
+    return root;
+  } catch {
+    return null;
+  }
+}
+
+function resolveWorkspacePath(root, relativePath) {
+  if (typeof relativePath !== "string" || !relativePath || path.isAbsolute(relativePath)) {
+    throw new Error("Choose a file inside the selected project folder.");
+  }
+  const normalized = relativePath.replace(/\\/g, "/");
+  if (normalized.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new Error("That file path is not allowed.");
+  }
+  const target = path.resolve(root, ...normalized.split("/"));
+  const relative = path.relative(root, target);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("That file path is outside the selected project folder.");
+  }
+  return target;
+}
+
+async function getWorkspaceSnapshot(root) {
+  const entries = [];
+  async function walk(directory, depth) {
+    if (depth > 5 || entries.length >= 600) return;
+    const children = await fs.readdir(directory, { withFileTypes: true });
+    children.sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
+    for (const child of children) {
+      if (child.name.startsWith(".") || IGNORED_WORKSPACE_ENTRIES.has(child.name) || entries.length >= 600) continue;
+      const fullPath = path.join(directory, child.name);
+      const relativePath = path.relative(root, fullPath).split(path.sep).join("/");
+      if (child.isDirectory()) {
+        entries.push({ path: relativePath, kind: "directory" });
+        await walk(fullPath, depth + 1);
+      } else if (child.isFile()) {
+        entries.push({ path: relativePath, kind: "file" });
+      }
+    }
+  }
+  await walk(root, 0);
+  return { folderName: path.basename(root), entries };
+}
+
+async function readWorkspaceFile(root, relativePath) {
+  const target = resolveWorkspacePath(root, relativePath);
+  const stats = await fs.lstat(target);
+  if (!stats.isFile() || stats.size > MAX_WORKSPACE_FILE_BYTES) throw new Error("TeachIt can edit text files up to 2 MB.");
+  const realTarget = await fs.realpath(target);
+  const relative = path.relative(root, realTarget);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("That file is outside the selected project folder.");
+  return fs.readFile(realTarget, "utf8");
+}
+
+async function readWorkspaceDocument(root, relativePath) {
+  const target = resolveWorkspacePath(root, relativePath);
+  const stats = await fs.lstat(target);
+  if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAX_DOCUMENT_PREVIEW_BYTES) {
+    throw new Error("TeachIt can preview regular PDF and Office files up to 50 MB.");
+  }
+  const realTarget = await fs.realpath(target);
+  const relative = path.relative(root, realTarget);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("That document is outside the selected project folder.");
+  }
+  return (await fs.readFile(realTarget)).toString("base64");
+}
+
+ipcMain.handle("teachit:workspace-current", async (event) => {
+  if (!isMainWindow(event.sender)) return null;
+  const root = await getWorkspaceRoot();
+  if (!root) return null;
+  return getWorkspaceSnapshot(root);
+});
+
+ipcMain.handle("teachit:workspace-close", async (event) => {
+  if (!isMainWindow(event.sender)) return false;
+  selectedWorkspacePath = undefined;
+  await fs.rm(WORKSPACE_SETTINGS, { force: true });
+  return true;
+});
+
+ipcMain.handle("teachit:workspace-select", async (event) => {
+  if (!isMainWindow(event.sender)) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose a TeachIt code project folder",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  selectedWorkspacePath = await fs.realpath(result.filePaths[0]);
+  await fs.writeFile(WORKSPACE_SETTINGS, JSON.stringify({ path: selectedWorkspacePath }), "utf8");
+  return getWorkspaceSnapshot(selectedWorkspacePath);
+});
+
+ipcMain.handle("teachit:workspace-read", async (event, relativePath) => {
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  const root = await getWorkspaceRoot();
+  if (!root) throw new Error("Choose a project folder first.");
+  return readWorkspaceFile(root, relativePath);
+});
+
+ipcMain.handle("teachit:workspace-read-document", async (event, relativePath) => {
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  const root = await getWorkspaceRoot();
+  if (!root) throw new Error("Choose a project folder first.");
+  return readWorkspaceDocument(root, relativePath);
+});
+
+ipcMain.handle("teachit:workspace-run", async (event, relativePath) => {
+  if (!isMainWindow(event.sender)) throw new Error("Code execution is available only to TeachIt.");
+  const root = await getWorkspaceRoot();
+  if (!root) throw new Error("Choose a project folder first.");
+  return runWorkspaceProgram(root, relativePath);
+});
+
+ipcMain.handle("teachit:workspace-write", async (event, relativePath, contents) => {
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (typeof contents !== "string" || Buffer.byteLength(contents, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+    throw new Error("TeachIt can save text files up to 2 MB.");
+  }
+  const root = await getWorkspaceRoot();
+  if (!root) throw new Error("Choose a project folder first.");
+  const target = resolveWorkspacePath(root, relativePath);
+  const stats = await fs.lstat(target);
+  if (!stats.isFile() || stats.isSymbolicLink()) throw new Error("TeachIt can only save regular files in the project folder.");
+  const realTarget = await fs.realpath(target);
+  const relative = path.relative(root, realTarget);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("That file is outside the selected project folder.");
+  await fs.writeFile(realTarget, contents, "utf8");
+  return true;
+});
+
+ipcMain.handle("teachit:workspace-create", async (event, name) => {
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (typeof name !== "string" || path.basename(name) !== name || !/^[\w][\w .()-]*\.(html?|css|scss|sass|less|mjs|cjs|jsx|tsx?|js|json|markdown|md|txt|pyw?|c|h|cc|cpp|cxx|hpp|java|go|rs|php|sql|ya?ml|xml|svg|vue|rb|sh|bash|toml|ini|kts?|swift|scala|pl|lua|r|exs?|erl|hrl|clj|cljs|cljc|elm|lhs?|fsx?|vb|cs|dart)$/i.test(name)) {
+    throw new Error("Use a simple source filename, such as main.py, app.js, or main.cpp.");
+  }
+  const root = await getWorkspaceRoot();
+  if (!root) throw new Error("Choose a project folder first.");
+  await fs.writeFile(path.join(root, name), "", { encoding: "utf8", flag: "wx" });
+  return getWorkspaceSnapshot(root);
+});
 
 function isMainWindow(webContents) {
   return mainWindow && !mainWindow.isDestroyed() && webContents === mainWindow.webContents;
@@ -122,36 +475,12 @@ ipcMain.handle("teachit:recording-cancel", async (event) => {
   if (cancelledPath) await fs.rm(cancelledPath, { force: true });
 });
 
-function queueSceneFile(filePath) {
-  if (!supportedFile(filePath)) return;
-  queuedSceneFiles.push(filePath);
-  void sendQueuedSceneFiles();
-}
-
-async function sendQueuedSceneFiles() {
-  if (!windowReady || !mainWindow || mainWindow.isDestroyed()) return;
-  while (queuedSceneFiles.length > 0) {
-    const filePath = queuedSceneFiles.shift();
-    try {
-      const content = await fs.readFile(filePath, "utf8");
-      mainWindow.webContents.send("teachit:open-file", {
-        name: path.basename(filePath),
-        content,
-      });
-    } catch (error) {
-      console.error(`Could not open ${filePath}`, error);
-    }
+app.on("second-instance", (_event, commandLine) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
   }
-}
-
-app.on("open-file", (event, filePath) => {
-  event.preventDefault();
-  queueSceneFile(filePath);
 });
-
-for (const argument of process.argv.slice(1)) {
-  if (supportedFile(argument)) queueSceneFile(argument);
-}
 
 function resolveAppFile(url) {
   const pathname = decodeURIComponent(new URL(url).pathname);
@@ -175,7 +504,7 @@ async function createWindow() {
     height: 960,
     minWidth: 800,
     minHeight: 600,
-    title: "TeachIt",
+    title: "Zenvas",
     backgroundColor: "#f8f9fa",
     webPreferences: {
       contextIsolation: true,
@@ -187,14 +516,15 @@ async function createWindow() {
 
   mainWindow.webContents.on("did-finish-load", () => {
     windowReady = true;
-    void sendQueuedSceneFiles();
   });
   await mainWindow.loadURL("whiteboard://app/index.html");
 }
 
-ipcMain.on("teachit:ready", () => void sendQueuedSceneFiles());
-
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return;
+  app.setAsDefaultProtocolClient("teachit");
+  return createWindow();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

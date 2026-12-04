@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="assets/teachit-mark.svg" alt="TeachIt logo" width="112" height="112">
-  <h1>TeachIt</h1>
-  <p><strong>Make the idea visible.</strong><br>A local whiteboard for teaching, sketching, and recording what you know.</p>
+  <img src="public/zenvas-mark.svg" alt="Zenvas logo" width="112" height="112">
+  <h1>Zenvas</h1>
+  <p><strong>Think visually. Work offline.</strong><br>An offline whiteboard for teaching, sketching, and organizing ideas.</p>
 
   <p>
     <a href="https://github.com/singh-vidyush/teachit/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
@@ -16,15 +16,15 @@
 
 ## Your canvas, ready for class
 
-TeachIt is a desktop whiteboard built around its own canvas, with a code workspace beside it. Sketch ideas, reuse your own saved shapes, and record a walkthrough—all in one local app.
+Zenvas is an offline desktop whiteboard built around an open canvas, with a code workspace beside it. Sketch ideas, explain concepts, and record a walkthrough—all in one local app.
 
 ## Features
 
-| Draw | Reuse | Present |
+| Draw | Navigate | Present |
 | --- | --- | --- |
-| Infinite canvas, hand-drawn shapes, arrows, text, grouping, rotation, and undo/redo. | Save selected drawings into a TeachIt library, import or export `.teachitlib` files, and keep your work on this Mac. | Record the TeachIt window to MP4 with microphone audio and an optional movable, resizable camera preview. |
+| Freehand drawing, shapes, arrows, text, grouping, and undo/redo. | Pan and zoom around the canvas, rotate your view, and use the Overview map or Jump to object list to navigate. | Record the app window to MP4 with microphone audio and an optional movable, resizable camera preview. |
 
-TeachIt also includes a lightweight code workspace with a file browser, editor, and preview for supported languages. Switch the whole app between light and dark mode with one click. Open PDF, DOCX, and PPTX files from the workspace to preview them locally; presentations include slide navigation.
+Zenvas also includes a lightweight code workspace with a file browser, editor, and preview for supported languages. Switch the whole app between light and dark mode with one click. Open PDF, DOCX, and PPTX files from the workspace to preview them locally; presentations include slide navigation.
 
 ## Platform support
 

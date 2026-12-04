@@ -2,28 +2,68 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, WheelEvent as ReactWheelEvent } from "react";
 
 type Point = { x: number; y: number };
-type Tool = "select" | "draw" | "rectangle" | "ellipse" | "line" | "arrow" | "text" | "pan";
-type ShapeKind = "rectangle" | "ellipse" | "line" | "arrow";
-type ElementBase = { id: string; stroke: string; strokeWidth: number };
+type Tool = "select" | "rectangle" | "diamond" | "ellipse" | "arrow" | "line" | "draw" | "text" | "erase" | "pan";
+type ShapeKind = "rectangle" | "diamond" | "ellipse" | "line" | "arrow";
+type PenStyle = "pen" | "marker" | "fountain" | "highlighter";
+type ElementBase = { id: string; stroke: string; strokeWidth: number; fill?: string; roughness?: number; penStyle?: PenStyle; rotation?: number; groupId?: string };
 type PathElement = ElementBase & { type: "freehand"; points: Point[] };
-type ShapeElement = ElementBase & { type: ShapeKind; x: number; y: number; width: number; height: number };
-type TextElement = ElementBase & { type: "text"; x: number; y: number; text: string; fontSize: number };
+type ShapeElement = ElementBase & { type: ShapeKind; x: number; y: number; width: number; height: number; curve?: Point; label?: string; labelFontSize?: number; labelFontFamily?: string };
+type TextElement = ElementBase & { type: "text"; x: number; y: number; text: string; fontSize: number; fontFamily?: string };
 type CanvasElement = PathElement | ShapeElement | TextElement;
-type Camera = { x: number; y: number; zoom: number };
-type TextDraft = { point: Point; screenX: number; screenY: number };
+type LibraryItem = { id: string; name: string; elements: CanvasElement[] };
+type Camera = { x: number; y: number; zoom: number; rotation?: number };
+type BoardPage = { id: string; name: string; elements: CanvasElement[]; camera: Camera };
+type BoardDocument = { id: string; name: string; pages: BoardPage[]; activePageId: string; libraries: LibraryItem[] };
+type TextDraft = { point: Point; screenX: number; screenY: number; editingId?: string; editingShapeId?: string; fontFamily: string };
+type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+type Gesture = {
+  kind: "draw" | "shape" | "move" | "pan" | "resize" | "erase" | "marquee" | "rotate" | "curve";
+  pointerId: number;
+  start: Point;
+  startScreen: Point;
+  before?: CanvasElement[];
+  ids?: string[];
+  originalBounds?: ReturnType<typeof bounds>;
+  handle?: ResizeHandle;
+  pivot?: Point;
+  startAngle?: number;
+  additive?: boolean;
+};
+const RESIZE_HANDLES: { id: ResizeHandle; x: number; y: number; cursor: string }[] = [
+  { id: "nw", x: 0, y: 0, cursor: "nwse-resize" },
+  { id: "n", x: 0.5, y: 0, cursor: "ns-resize" },
+  { id: "ne", x: 1, y: 0, cursor: "nesw-resize" },
+  { id: "e", x: 1, y: 0.5, cursor: "ew-resize" },
+  { id: "se", x: 1, y: 1, cursor: "nwse-resize" },
+  { id: "s", x: 0.5, y: 1, cursor: "ns-resize" },
+  { id: "sw", x: 0, y: 1, cursor: "nesw-resize" },
+  { id: "w", x: 0, y: 0.5, cursor: "ew-resize" },
+];
 
 const DATABASE = "teachit-native-canvas";
 const STORE = "documents";
 const DOCUMENT_KEY = "main";
 const COLORS = ["#252525", "#6f59d9", "#2387a5", "#d65050", "#2b9666"];
+const FILLS = ["transparent", "#fff1b8", "#d8f5e7", "#e7e0ff", "#ffe0e0"];
+const STROKE_WIDTHS = [2, 3.5, 5.5];
+const HANDWRITTEN_FONT = '"Chalkboard SE", "Comic Sans MS", cursive';
+const CLEAN_FONT = "Chalkboard SE, Comic Sans MS, cursive";
+const PEN_STYLES: { id: PenStyle; label: string }[] = [
+  { id: "pen", label: "Pen" },
+  { id: "marker", label: "Marker" },
+  { id: "fountain", label: "Fountain" },
+  { id: "highlighter", label: "Highlighter" },
+];
 const TOOLS: { id: Tool; label: string; shortcut: string }[] = [
   { id: "select", label: "Select", shortcut: "V" },
-  { id: "draw", label: "Draw", shortcut: "P" },
   { id: "rectangle", label: "Rectangle", shortcut: "R" },
+  { id: "diamond", label: "Diamond", shortcut: "D" },
   { id: "ellipse", label: "Ellipse", shortcut: "O" },
-  { id: "line", label: "Line", shortcut: "L" },
   { id: "arrow", label: "Arrow", shortcut: "A" },
+  { id: "line", label: "Line", shortcut: "L" },
+  { id: "draw", label: "Draw", shortcut: "P" },
   { id: "text", label: "Text", shortcut: "T" },
+  { id: "erase", label: "Eraser", shortcut: "E" },
   { id: "pan", label: "Hand", shortcut: "H" },
 ];
 
@@ -32,15 +72,17 @@ let databasePromise: Promise<IDBDatabase> | undefined;
 function openDatabase() {
   if (databasePromise) return databasePromise;
   databasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    const request = indexedDB.open(DATABASE, 2);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
   return databasePromise;
 }
 
-async function loadDocument(): Promise<{ elements: CanvasElement[]; camera: Camera } | undefined> {
+async function loadDocument(): Promise<BoardDocument | ( { elements: CanvasElement[]; camera: Camera; libraries?: LibraryItem[] } ) | undefined> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const request = db.transaction(STORE, "readonly").objectStore(STORE).get(DOCUMENT_KEY);
@@ -49,7 +91,7 @@ async function loadDocument(): Promise<{ elements: CanvasElement[]; camera: Came
   });
 }
 
-async function saveDocument(value: { elements: CanvasElement[]; camera: Camera }) {
+async function saveDocument(value: BoardDocument) {
   const db = await openDatabase();
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(STORE, "readwrite");
@@ -135,6 +177,7 @@ function roughPolyline(points: Point[], seed: number, close = false, amplitude =
 function elementPath(element: PathElement | ShapeElement, secondary = false) {
   const seed = seedFromId(element.id);
   const offset = secondary ? 1.25 : 0;
+  const roughness = element.roughness ?? 1;
   if (element.type === "freehand") {
     const points = element.points.map((point, index) => ({
       x: point.x + offset * Math.sin(seed + index * 1.71),
@@ -142,22 +185,29 @@ function elementPath(element: PathElement | ShapeElement, secondary = false) {
     }));
     return curveThrough(points);
   }
-  if (element.type === "rectangle") {
+  if (element.type === "rectangle" || element.type === "diamond") {
     const { x, y, width, height } = element;
-    const points = [
-      { x, y },
-      { x: x + width, y },
-      { x: x + width, y: y + height },
-      { x, y: y + height },
-    ];
-    return roughPolyline(points, seed + (secondary ? 53 : 0), true, secondary ? 1.45 : 0.75);
+    const points = element.type === "diamond"
+      ? [
+        { x: x + width / 2, y },
+        { x: x + width, y: y + height / 2 },
+        { x: x + width / 2, y: y + height },
+        { x, y: y + height / 2 },
+      ]
+      : [
+        { x, y },
+        { x: x + width, y },
+        { x: x + width, y: y + height },
+        { x, y: y + height },
+      ];
+    return roughPolyline(points, seed + (secondary ? 53 : 0), true, (secondary ? 1.45 : 0.75) * roughness);
   }
   if (element.type === "ellipse") {
     const { x, y, width, height } = element;
     const random = randomFor(seed + (secondary ? 93 : 0));
     const points = Array.from({ length: 56 }, (_, index) => {
       const angle = (index / 56) * Math.PI * 2;
-      const jitter = (random() - 0.5) * (secondary ? 2.8 : 1.6);
+      const jitter = (random() - 0.5) * (secondary ? 2.8 : 1.6) * roughness;
       return {
         x: x + width / 2 + Math.cos(angle) * (width / 2 + jitter),
         y: y + height / 2 + Math.sin(angle) * (height / 2 + jitter),
@@ -168,13 +218,23 @@ function elementPath(element: PathElement | ShapeElement, secondary = false) {
   const { x, y, width, height } = element;
   const start = { x, y };
   const end = { x: x + width, y: y + height };
-  const main = roughPolyline([start, end], seed + (secondary ? 53 : 0), false, secondary ? 1.45 : 0.65);
+  const points = element.type === "arrow" && element.curve
+    ? Array.from({ length: 25 }, (_, index) => {
+      const t = index / 24;
+      const oneMinus = 1 - t;
+      return {
+        x: oneMinus * oneMinus * start.x + 2 * oneMinus * t * element.curve!.x + t * t * end.x,
+        y: oneMinus * oneMinus * start.y + 2 * oneMinus * t * element.curve!.y + t * t * end.y,
+      };
+    })
+    : [start, end];
+  const main = roughPolyline(points, seed + (secondary ? 53 : 0), false, (secondary ? 1.45 : 0.65) * roughness);
   if (element.type !== "arrow") return main;
-  const angle = Math.atan2(height, width);
+  const angle = Math.atan2(end.y - (element.curve?.y ?? start.y), end.x - (element.curve?.x ?? start.x));
   const size = Math.min(17, Math.max(8, Math.hypot(width, height) * 0.22));
   const left = { x: end.x - size * Math.cos(angle - Math.PI / 6), y: end.y - size * Math.sin(angle - Math.PI / 6) };
   const right = { x: end.x - size * Math.cos(angle + Math.PI / 6), y: end.y - size * Math.sin(angle + Math.PI / 6) };
-  return `${main} ${roughPolyline([left, end, right], seed + 7821 + (secondary ? 59 : 0), false, secondary ? 1.45 : 0.65)}`;
+  return `${main} ${roughPolyline([left, end, right], seed + 7821 + (secondary ? 59 : 0), false, (secondary ? 1.45 : 0.65) * roughness)}`;
 }
 
 function bounds(element: CanvasElement) {
@@ -197,40 +257,200 @@ function bounds(element: CanvasElement) {
       height: Math.max(1, Math.max(...ys) - Math.min(...ys)),
     };
   }
-  return {
+  const raw = {
     x: Math.min(element.x, element.x + element.width),
     y: Math.min(element.y, element.y + element.height),
     width: Math.max(1, Math.abs(element.width)),
     height: Math.max(1, Math.abs(element.height)),
   };
+  if (element.type === "arrow" && element.curve) {
+    const left = Math.min(raw.x, element.curve.x);
+    const top = Math.min(raw.y, element.curve.y);
+    const right = Math.max(raw.x + raw.width, element.curve.x);
+    const bottom = Math.max(raw.y + raw.height, element.curve.y);
+    raw.x = left; raw.y = top; raw.width = right - left; raw.height = bottom - top;
+  }
+  return raw;
+}
+
+function combinedBounds(elements: CanvasElement[]) {
+  if (elements.length === 0) return null;
+  const boxes = elements.map((element) => {
+    const box = bounds(element);
+    if (!element.rotation) return box;
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const corners = [
+      { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
+      { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height },
+    ].map((point) => rotatePoint(point, center, element.rotation! * Math.PI / 180));
+    const xs = corners.map((point) => point.x); const ys = corners.map((point) => point.y);
+    return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  });
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 function translate(element: CanvasElement, dx: number, dy: number): CanvasElement {
   if (element.type === "freehand") {
     return { ...element, points: element.points.map((point) => ({ x: point.x + dx, y: point.y + dy })) };
   }
+  if (element.type === "arrow" && element.curve) return { ...element, x: element.x + dx, y: element.y + dy, curve: { x: element.curve.x + dx, y: element.curve.y + dy } };
   return { ...element, x: element.x + dx, y: element.y + dy };
 }
 
-function ElementView({ element, selected }: {
+function rotatePoint(point: Point, pivot: Point, angle: number): Point {
+  const dx = point.x - pivot.x; const dy = point.y - pivot.y;
+  return { x: pivot.x + dx * Math.cos(angle) - dy * Math.sin(angle), y: pivot.y + dx * Math.sin(angle) + dy * Math.cos(angle) };
+}
+
+function rotateElementAround(element: CanvasElement, pivot: Point, angle: number): CanvasElement {
+  if (element.type === "freehand") return { ...element, points: element.points.map((point) => rotatePoint(point, pivot, angle)) };
+  if (element.type === "text") return { ...element, ...rotatePoint({ x: element.x, y: element.y }, pivot, angle), rotation: (element.rotation ?? 0) + angle * 180 / Math.PI };
+  const center = { x: element.x + element.width / 2, y: element.y + element.height / 2 };
+  const rotatedCenter = rotatePoint(center, pivot, angle);
+  return {
+    ...element,
+    x: rotatedCenter.x - element.width / 2,
+    y: rotatedCenter.y - element.height / 2,
+    rotation: (element.rotation ?? 0) + angle * 180 / Math.PI,
+    ...(element.curve ? { curve: rotatePoint(element.curve, pivot, angle) } : {}),
+  };
+}
+
+function resizeElement(element: CanvasElement, original: ReturnType<typeof bounds>, next: ReturnType<typeof bounds>) {
+  const sx = next.width / Math.max(1, original.width);
+  const sy = next.height / Math.max(1, original.height);
+  const mapPoint = (point: Point) => ({
+    x: next.x + (point.x - original.x) * sx,
+    y: next.y + (point.y - original.y) * sy,
+  });
+  if (element.type === "freehand") return { ...element, points: element.points.map(mapPoint) };
+  if (element.type === "text") {
+    return {
+      ...element,
+      ...mapPoint({ x: element.x, y: element.y }),
+      fontSize: Math.max(10, element.fontSize * Math.sqrt(Math.abs(sx * sy))),
+    };
+  }
+  const start = mapPoint({ x: element.x, y: element.y });
+  const end = mapPoint({ x: element.x + element.width, y: element.y + element.height });
+  return { ...element, x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y, ...(element.curve ? { curve: mapPoint(element.curve) } : {}) };
+}
+
+function boxesOverlap(a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>, padding = 0) {
+  return a.x - padding <= b.x + b.width && a.x + a.width + padding >= b.x &&
+    a.y - padding <= b.y + b.height && a.y + a.height + padding >= b.y;
+}
+
+function distanceToSegment(point: Point, start: Point, end: Point) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) return Math.hypot(point.x - start.x, point.y - start.y);
+  const amount = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (start.x + amount * dx), point.y - (start.y + amount * dy));
+}
+
+function hitTest(element: CanvasElement, point: Point, radius: number) {
+  if (element.rotation) {
+    const box = bounds(element);
+    const pivot = element.type === "text"
+      ? { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      : element.type === "freehand"
+        ? { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        : { x: element.x + element.width / 2, y: element.y + element.height / 2 };
+    const local = rotatePoint(point, pivot, -(element.rotation * Math.PI / 180));
+    return hitTest({ ...element, rotation: 0 }, local, radius);
+  }
+  const threshold = radius + element.strokeWidth / 2;
+  if (element.type === "text") {
+    const box = bounds(element);
+    return point.x >= box.x - radius && point.x <= box.x + box.width + radius &&
+      point.y >= box.y - radius && point.y <= box.y + box.height + radius;
+  }
+  if (element.type === "freehand") {
+    return element.points.some((current, index) => index > 0 && distanceToSegment(point, element.points[index - 1], current) <= threshold);
+  }
+  if (element.type === "line" || element.type === "arrow") {
+    const start = { x: element.x, y: element.y };
+    const end = { x: element.x + element.width, y: element.y + element.height };
+    const points = element.type === "arrow" && element.curve
+      ? Array.from({ length: 25 }, (_, index) => {
+        const t = index / 24; const oneMinus = 1 - t;
+        return { x: oneMinus * oneMinus * start.x + 2 * oneMinus * t * element.curve!.x + t * t * end.x, y: oneMinus * oneMinus * start.y + 2 * oneMinus * t * element.curve!.y + t * t * end.y };
+      }) : [start, end];
+    if (points.some((current, index) => index > 0 && distanceToSegment(point, points[index - 1], current) <= threshold)) return true;
+    if (element.type === "arrow") {
+      const angle = Math.atan2(end.y - (element.curve?.y ?? start.y), end.x - (element.curve?.x ?? start.x));
+      const size = Math.min(17, Math.max(8, Math.hypot(element.width, element.height) * 0.22));
+      const left = { x: end.x - size * Math.cos(angle - Math.PI / 6), y: end.y - size * Math.sin(angle - Math.PI / 6) };
+      const right = { x: end.x - size * Math.cos(angle + Math.PI / 6), y: end.y - size * Math.sin(angle + Math.PI / 6) };
+      return distanceToSegment(point, left, end) <= threshold || distanceToSegment(point, end, right) <= threshold;
+    }
+    return false;
+  }
+  const box = bounds(element);
+  if (element.fill && element.fill !== "transparent" &&
+    point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height) return true;
+  if (element.type === "rectangle" || element.type === "diamond") {
+    const corners = [
+      { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
+      { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height },
+    ];
+    return corners.some((corner, index) => distanceToSegment(point, corner, corners[(index + 1) % corners.length]) <= threshold);
+  }
+  const rx = Math.max(1, box.width / 2);
+  const ry = Math.max(1, box.height / 2);
+  const normalized = Math.sqrt(((point.x - (box.x + rx)) / rx) ** 2 + ((point.y - (box.y + ry)) / ry) ** 2);
+  return Math.abs(normalized - 1) * Math.min(rx, ry) <= threshold;
+}
+
+function resizedBounds(original: ReturnType<typeof bounds>, handle: ResizeHandle, point: Point) {
+  let left = original.x;
+  let right = original.x + original.width;
+  let top = original.y;
+  let bottom = original.y + original.height;
+  if (handle.includes("w")) left = Math.min(point.x, right - 8);
+  if (handle.includes("e")) right = Math.max(point.x, left + 8);
+  if (handle.includes("n")) top = Math.min(point.y, bottom - 8);
+  if (handle.includes("s")) bottom = Math.max(point.y, top + 8);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function ElementView({ element, erasing = false, darkMode = false }: {
   element: CanvasElement;
-  selected: boolean;
+  erasing?: boolean;
+  darkMode?: boolean;
 }) {
+  const renderedStroke = darkMode && element.stroke.toLowerCase() === "#252525" ? "#f2f0eb" : element.stroke;
   const hitProps = {
     "data-canvas-id": element.id,
   };
   const hitStyle = { cursor: "move", pointerEvents: "all" as const };
-  const selection = selected ? bounds(element) : null;
+  const penStyle = element.type === "freehand" ? element.penStyle ?? "pen" : "pen";
+  const penOptions: Record<PenStyle, { width: number; opacity: number; linecap: "round" | "square" }> = {
+    pen: { width: 1, opacity: 1, linecap: "round" },
+    marker: { width: 2.4, opacity: 0.68, linecap: "round" },
+    fountain: { width: 1.25, opacity: 1, linecap: "square" },
+    highlighter: { width: 3.5, opacity: 0.27, linecap: "square" },
+  };
+  const pen = penOptions[penStyle];
+  const box = bounds(element);
+  const centerX = element.type !== "text" && element.type !== "freehand" ? element.x + element.width / 2 : box.x + box.width / 2;
+  const centerY = element.type !== "text" && element.type !== "freehand" ? element.y + element.height / 2 : box.y + box.height / 2;
   return (
-    <g>
+    <g data-canvas-id={element.id} className={erasing ? "native-element-erasing" : undefined} opacity={erasing ? 0.5 : 1} transform={element.rotation ? `rotate(${element.rotation} ${centerX} ${centerY})` : undefined}>
       {element.type === "text" ? (
         <text
           {...hitProps}
           x={element.x}
           y={element.y + element.fontSize}
-          fill={element.stroke}
+          fill={renderedStroke}
           fontSize={element.fontSize}
-          fontFamily="Chalkboard SE, Comic Sans MS, cursive"
+          fontFamily={element.fontFamily ?? CLEAN_FONT}
           style={hitStyle}
         >
           {element.text.split("\n").map((line, index) => (
@@ -242,39 +462,41 @@ function ElementView({ element, selected }: {
           <path
             d={elementPath(element, true)}
             fill="none"
-            stroke={element.stroke}
-            strokeWidth={element.strokeWidth}
+            stroke={renderedStroke}
+            strokeWidth={element.strokeWidth * pen.width}
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity={0.24}
+            opacity={0.24 * pen.opacity}
             pointerEvents="none"
           />
           <path
-            {...hitProps}
             d={elementPath(element)}
-            fill={element.type === "rectangle" || element.type === "ellipse" ? "transparent" : "none"}
-            stroke={element.stroke}
-            strokeWidth={element.strokeWidth}
-            strokeLinecap="round"
+            fill={element.type === "rectangle" || element.type === "diamond" || element.type === "ellipse" ? (element.fill ?? "transparent") : "none"}
+            stroke={renderedStroke}
+            strokeWidth={element.strokeWidth * pen.width}
+            strokeLinecap={pen.linecap}
             strokeLinejoin="round"
+            opacity={pen.opacity}
             style={hitStyle}
           />
         </>
       )}
-      {selection && (
-        <rect
-          x={selection.x - 6}
-          y={selection.y - 6}
-          width={selection.width + 12}
-          height={selection.height + 12}
-          rx={3}
-          fill="none"
-          stroke="#715ed5"
-          strokeWidth={1.2}
-          strokeDasharray="4 4"
-          vectorEffect="non-scaling-stroke"
-          pointerEvents="none"
-        />
+      {element.type !== "text" && element.type !== "freehand" && element.label && (
+        <text
+          {...hitProps}
+          x={centerX}
+          y={centerY - ((element.label.match(/\n/g)?.length ?? 0) * (element.labelFontSize ?? 18) * 0.6)}
+          fill={renderedStroke}
+          fontSize={element.labelFontSize ?? 18}
+          fontFamily={element.labelFontFamily ?? CLEAN_FONT}
+          textAnchor="middle"
+          dominantBaseline="middle"
+          style={{ cursor: "move", pointerEvents: "all" }}
+        >
+          {element.label.split("\n").map((line, index) => (
+            <tspan key={`${element.id}-label-${index}`} x={centerX} dy={index === 0 ? 0 : (element.labelFontSize ?? 18) * 1.2}>{line || " "}</tspan>
+          ))}
+        </text>
       )}
     </g>
   );
@@ -299,45 +521,74 @@ function ToolbarButton({ active, disabled, label, shortcut, onClick, children }:
       onClick={onClick}
     >
       {children}
+      {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
     </button>
   );
 }
 
-export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
+export function TeachItCanvas({ actions, darkMode = false }: { actions: React.ReactNode; darkMode?: boolean }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const elementsRef = useRef<CanvasElement[]>([]);
   const undoRef = useRef<CanvasElement[][]>([]);
   const redoRef = useRef<CanvasElement[][]>([]);
-  const gestureRef = useRef<{
-    kind: "draw" | "shape" | "move" | "pan";
-    pointerId: number;
-    start: Point;
-    startScreen: Point;
-    initial?: CanvasElement;
-    before?: CanvasElement[];
-  } | null>(null);
+  const gestureRef = useRef<Gesture | null>(null);
+  const lastCanvasClickRef = useRef<{ hitId: string | null; point: Point; time: number } | null>(null);
+  const lastPointerMoveAtRef = useRef(0);
   const [elements, setElements] = useState<CanvasElement[]>([]);
+  const [libraries, setLibraries] = useState<LibraryItem[]>([]);
+  const [boardId, setBoardId] = useState<string>(() => randomId());
+  const [boardName, setBoardName] = useState("My board");
+  const [pages, setPages] = useState<BoardPage[]>([]);
+  const pagesRef = useRef<BoardPage[]>([]);
+  const [activePageId, setActivePageId] = useState("");
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [minimapOpen, setMinimapOpen] = useState(true);
   const [tool, setTool] = useState<Tool>("select");
+  const [keepToolActive, setKeepToolActive] = useState(false);
   const [stroke, setStroke] = useState(COLORS[0]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [strokeWidth, setStrokeWidth] = useState(STROKE_WIDTHS[0]);
+  const [fill, setFill] = useState(FILLS[0]);
+  const [penStyle, setPenStyle] = useState<PenStyle>("pen");
+  const [shapeStyle, setShapeStyle] = useState<"straight" | "sketch">("sketch");
+  const [textFontFamily, setTextFontFamily] = useState(HANDWRITTEN_FONT);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [draft, setDraft] = useState<CanvasElement | null>(null);
+  const draftRef = useRef<CanvasElement | null>(null);
+  const [erasePreviewIds, setErasePreviewIds] = useState<string[]>([]);
+  const [marquee, setMarquee] = useState<ReturnType<typeof bounds> | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [loaded, setLoaded] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [textValue, setTextValue] = useState("");
+  const textDraftRef = useRef<TextDraft | null>(null);
+  const textValueRef = useRef("");
   const [spaceDown, setSpaceDown] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     void loadDocument().then((document) => {
       if (!active) return;
-      const restored = document?.elements ?? [];
+      const legacy = document && "elements" in document ? document : undefined;
+      const board = document && "pages" in document ? document as BoardDocument : undefined;
+      const restoredElements = board?.pages?.find((page) => page.id === board.activePageId)?.elements ?? legacy?.elements ?? [];
+      const firstPage: BoardPage = { id: randomId(), name: "Page 1", elements: restoredElements, camera: board?.pages?.find((page) => page.id === board.activePageId)?.camera ?? legacy?.camera ?? { x: 0, y: 0, zoom: 1 } };
+      const restoredPages = board?.pages?.length ? board.pages : [firstPage];
+      const restoredActivePage = board?.pages?.some((page) => page.id === board.activePageId) ? board.activePageId : restoredPages[0].id;
+      const activePage = restoredPages.find((page) => page.id === restoredActivePage) ?? restoredPages[0];
+      pagesRef.current = restoredPages;
+      setPages(restoredPages);
+      setBoardId(board?.id ?? randomId());
+      setBoardName(board?.name ?? "My board");
+      setActivePageId(activePage.id);
+      const restored = activePage.elements;
       elementsRef.current = restored;
       setElements(restored);
-      if (document?.camera) setCamera(document.camera);
+      setLibraries(board?.libraries ?? legacy?.libraries ?? []);
+      setCamera(activePage.camera);
       setLoaded(true);
     }).catch((error) => {
       console.error("Could not load the TeachIt canvas.", error);
@@ -348,8 +599,10 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
+    const pageSnapshots = pages.map((page) => page.id === activePageId ? { ...page, elements, camera } : page);
+    pagesRef.current = pageSnapshots;
     const timer = window.setTimeout(() => {
-      void saveDocument({ elements, camera }).then(() => {
+      void saveDocument({ id: boardId, name: boardName, pages: pageSnapshots, activePageId, libraries }).then(() => {
         setSaveNotice("Saved on this Mac");
         window.setTimeout(() => setSaveNotice(""), 1800);
       }).catch((error) => {
@@ -358,11 +611,33 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
       });
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [elements, camera, loaded]);
+  }, [elements, camera, libraries, loaded, pages, activePageId, boardId, boardName]);
+
+  const jumpToObject = (element: CanvasElement) => {
+    const box = bounds(element);
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const radians = (camera.rotation ?? 0) * Math.PI / 180;
+    setCamera((current) => ({
+      ...current,
+      x: rect.width / 2 - (center.x * Math.cos(radians) - center.y * Math.sin(radians)) * current.zoom,
+      y: rect.height / 2 - (center.x * Math.sin(radians) + center.y * Math.cos(radians)) * current.zoom,
+    }));
+    setSelectedIds([element.id]);
+  };
 
   const setCurrentElements = useCallback((next: CanvasElement[]) => {
     elementsRef.current = next;
     setElements(next);
+  }, []);
+
+  const setCurrentDraft = useCallback((next: CanvasElement | null | ((current: CanvasElement | null) => CanvasElement | null)) => {
+    setDraft((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      draftRef.current = resolved;
+      return resolved;
+    });
   }, []);
 
   const commit = useCallback((next: CanvasElement[], previous = elementsRef.current) => {
@@ -373,6 +648,61 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     setCurrentElements(next);
   }, [setCurrentElements]);
 
+  const updateSelectedElements = useCallback((update: (element: CanvasElement) => CanvasElement) => {
+    if (selectedIds.length === 0) return;
+    const selected = new Set(selectedIds);
+    const next = elementsRef.current.map((element) => selected.has(element.id) ? update(element) : element);
+    commit(next);
+  }, [commit, selectedIds]);
+
+  const duplicateSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const selected = new Set(selectedIds);
+    const copies = elementsRef.current.filter((element) => selected.has(element.id)).map((element) => ({
+      ...translate(element, 18, 18),
+      id: randomId(),
+    }));
+    commit([...elementsRef.current, ...copies]);
+    setSelectedIds(copies.map((element) => element.id));
+  }, [commit, selectedIds]);
+
+  const deleteSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const selected = new Set(selectedIds);
+    commit(elementsRef.current.filter((element) => !selected.has(element.id)));
+    setSelectedIds([]);
+  }, [commit, selectedIds]);
+
+  const groupSelected = useCallback(() => {
+    if (selectedIds.length < 2) return;
+    const groupId = randomId();
+    const selected = new Set(selectedIds);
+    commit(elementsRef.current.map((element) => selected.has(element.id) ? { ...element, groupId } : element));
+  }, [commit, selectedIds]);
+
+  const ungroupSelected = useCallback(() => {
+    const selected = new Set(selectedIds);
+    const groups = new Set(elementsRef.current.filter((element) => selected.has(element.id)).flatMap((element) => element.groupId ? [element.groupId] : []));
+    if (!groups.size) return;
+    commit(elementsRef.current.map((element) => groups.has(element.groupId ?? "") ? { ...element, groupId: undefined } : element));
+  }, [commit, selectedIds]);
+
+  const chooseStroke = (color: string) => {
+    setStroke(color);
+    updateSelectedElements((element) => ({ ...element, stroke: color }));
+  };
+
+  const chooseStrokeWidth = (width: number) => {
+    setStrokeWidth(width);
+    updateSelectedElements((element) => ({ ...element, strokeWidth: width }));
+  };
+
+  const chooseFill = (color: string) => {
+    setFill(color);
+    if (!selectedIds.some((id) => elementsRef.current.some((element) => element.id === id && (element.type === "rectangle" || element.type === "diamond" || element.type === "ellipse")))) return;
+    updateSelectedElements((element) => element.type === "rectangle" || element.type === "diamond" || element.type === "ellipse" ? { ...element, fill: color } : element);
+  };
+
   const undo = useCallback(() => {
     const previous = undoRef.current.pop();
     if (!previous) return;
@@ -380,7 +710,7 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     setCanUndo(undoRef.current.length > 0);
     setCanRedo(true);
     setCurrentElements(previous);
-    setSelectedId(null);
+    setSelectedIds([]);
   }, [setCurrentElements]);
 
   const redo = useCallback(() => {
@@ -390,36 +720,84 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     setCanUndo(true);
     setCanRedo(redoRef.current.length > 0);
     setCurrentElements(next);
-    setSelectedId(null);
+    setSelectedIds([]);
   }, [setCurrentElements]);
 
   const toWorld = useCallback((event: { clientX: number; clientY: number }) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
-    return {
-      x: (event.clientX - rect.left - camera.x) / camera.zoom,
-      y: (event.clientY - rect.top - camera.y) / camera.zoom,
+    const point = {
+      x: 0,
+      y: 0,
     };
+    const radians = -(camera.rotation ?? 0) * Math.PI / 180;
+    const dx = event.clientX - rect.left - camera.x;
+    const dy = event.clientY - rect.top - camera.y;
+    point.x = (dx * Math.cos(radians) - dy * Math.sin(radians)) / camera.zoom;
+    point.y = (dx * Math.sin(radians) + dy * Math.cos(radians)) / camera.zoom;
+    return point;
   }, [camera]);
 
-  const startText = (event: ReactPointerEvent<SVGSVGElement>, point: Point) => {
+  const startText = (event: ReactPointerEvent<SVGSVGElement>, point: Point, editing?: TextElement, editingShape?: ShapeElement) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setTextValue("");
-    setTextDraft({ point, screenX: event.clientX - rect.left, screenY: event.clientY - rect.top });
+    const value = editing?.text ?? editingShape?.label ?? "";
+    textValueRef.current = value;
+    setTextValue(value);
+    const radians = (camera.rotation ?? 0) * Math.PI / 180;
+    const screenX = editing || editingShape
+      ? (point.x * Math.cos(radians) - point.y * Math.sin(radians)) * camera.zoom + camera.x
+      : event.clientX - rect.left;
+    const screenY = editing || editingShape
+      ? (point.x * Math.sin(radians) + point.y * Math.cos(radians)) * camera.zoom + camera.y
+      : event.clientY - rect.top;
+    const nextDraft = { point, screenX, screenY, editingId: editing?.id, editingShapeId: editingShape?.id, fontFamily: editing?.fontFamily ?? editingShape?.labelFontFamily ?? textFontFamily };
+    textDraftRef.current = nextDraft;
+    setTextDraft(nextDraft);
   };
 
   const commitText = () => {
-    if (!textDraft || !textValue.trim()) {
+    const activeDraft = textDraftRef.current;
+    const value = textValueRef.current;
+    if (!activeDraft) return;
+    textDraftRef.current = null;
+    if (!value.trim()) {
+      if (activeDraft.editingId) {
+        commit(elementsRef.current.filter((element) => element.id !== activeDraft.editingId));
+        setSelectedIds([]);
+      } else if (activeDraft.editingShapeId) {
+        const next = elementsRef.current.map((element) => element.id === activeDraft.editingShapeId && element.type !== "text" && element.type !== "freehand"
+          ? { ...element, label: undefined }
+          : element);
+        commit(next);
+      }
+      setTextDraft(null);
+      return;
+    }
+    if (activeDraft.editingId) {
+      const next = elementsRef.current.map((element) => element.id === activeDraft.editingId && element.type === "text"
+        ? { ...element, text: value.trim() }
+        : element);
+      commit(next);
+      setSelectedIds([activeDraft.editingId]);
+      setTextDraft(null);
+      return;
+    }
+    if (activeDraft.editingShapeId) {
+      const next = elementsRef.current.map((element) => element.id === activeDraft.editingShapeId && element.type !== "text" && element.type !== "freehand"
+        ? { ...element, label: value.trim(), labelFontSize: 18, labelFontFamily: activeDraft.fontFamily }
+        : element);
+      commit(next);
+      setSelectedIds([activeDraft.editingShapeId]);
       setTextDraft(null);
       return;
     }
     const next: TextElement = {
-      id: randomId(), type: "text", x: textDraft.point.x, y: textDraft.point.y,
-      text: textValue.trim(), stroke, strokeWidth: 2, fontSize: 24,
+      id: randomId(), type: "text", x: activeDraft.point.x, y: activeDraft.point.y,
+      text: value.trim(), stroke, strokeWidth, fontSize: 24, fontFamily: activeDraft.fontFamily,
     };
     commit([...elementsRef.current, next]);
-    setSelectedId(next.id);
+    setSelectedIds([next.id]);
     setTextDraft(null);
   };
 
@@ -429,46 +807,124 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     const screen = { x: event.clientX, y: event.clientY };
     const target = event.target as Element;
     const hitId = target.closest("[data-canvas-id]")?.getAttribute("data-canvas-id") ?? null;
+    const resizeHandle = target.closest("[data-resize-handle]")?.getAttribute("data-resize-handle") as ResizeHandle | null;
+    const rotateHandle = target.closest("[data-rotate-handle]");
+    const curveHandle = target.closest("[data-curve-handle]")?.getAttribute("data-curve-handle");
     const moving = event.button === 1 || tool === "pan" || spaceDown;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // Track the target before pointer capture; Electron can retarget the later dblclick to the SVG.
+    const now = Date.now();
+    const previousClick = lastCanvasClickRef.current;
+    const isDoubleClick = Boolean(previousClick && previousClick.hitId === hitId && now - previousClick.time < 550 &&
+      Math.hypot(world.x - previousClick.point.x, world.y - previousClick.point.y) < 18 / camera.zoom);
+    if (tool === "select" && !moving && event.button === 0 && (event.detail >= 2 || isDoubleClick)) {
+      lastCanvasClickRef.current = null;
+      const initial = hitId ? elementsRef.current.find((element) => element.id === hitId) : undefined;
+      if (initial?.type === "text") {
+        setSelectedIds([initial.id]);
+        startText(event, { x: initial.x, y: initial.y }, initial);
+      } else if (initial && initial.type !== "freehand") {
+        setSelectedIds(initial.groupId ? elementsRef.current.filter((element) => element.groupId === initial.groupId).map((element) => element.id) : [initial.id]);
+        const box = bounds(initial);
+        startText(event, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, undefined, initial);
+      } else {
+        startText(event, world);
+      }
+      event.preventDefault();
+      gestureRef.current = null;
+      return;
+    }
+    lastCanvasClickRef.current = { hitId, point: world, time: now };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Continue handling synthesized pointer events even when capture is unavailable.
+    }
 
     if (moving) {
       gestureRef.current = { kind: "pan", pointerId: event.pointerId, start: world, startScreen: screen };
       return;
     }
     if (tool === "select") {
+      if (rotateHandle && selectedIds.length > 0) {
+        const chosen = elementsRef.current.filter((element) => selectedIds.includes(element.id));
+        const pivot = combinedBounds(chosen);
+        if (pivot) {
+          const center = { x: pivot.x + pivot.width / 2, y: pivot.y + pivot.height / 2 };
+          gestureRef.current = { kind: "rotate", pointerId: event.pointerId, start: world, startScreen: screen, before: elementsRef.current, ids: selectedIds, pivot: center, startAngle: Math.atan2(world.y - center.y, world.x - center.x) };
+        }
+        return;
+      }
+      if (curveHandle) {
+        const arrow = elementsRef.current.find((element) => element.id === curveHandle && element.type === "arrow");
+        if (arrow?.type === "arrow") {
+          gestureRef.current = { kind: "curve", pointerId: event.pointerId, start: world, startScreen: screen, before: elementsRef.current, ids: [arrow.id] };
+        }
+        return;
+      }
+      if (resizeHandle && selectedIds.length > 0) {
+        const chosen = elementsRef.current.filter((element) => selectedIds.includes(element.id));
+        const originalBounds = combinedBounds(chosen);
+        if (originalBounds) {
+          gestureRef.current = {
+            kind: "resize", pointerId: event.pointerId, start: world, startScreen: screen,
+            before: elementsRef.current, ids: selectedIds, originalBounds, handle: resizeHandle,
+          };
+        }
+        return;
+      }
       if (hitId) {
-        setSelectedId(hitId);
         const initial = elementsRef.current.find((element) => element.id === hitId);
+        if (event.shiftKey && selectedIds.includes(hitId)) {
+          setSelectedIds(selectedIds.filter((id) => id !== hitId));
+          return;
+        }
+        const groupIds = initial?.groupId ? elementsRef.current.filter((element) => element.groupId === initial.groupId).map((element) => element.id) : [hitId];
+        const ids = event.shiftKey ? [...new Set([...selectedIds, ...groupIds])] : selectedIds.includes(hitId) ? selectedIds : groupIds;
+        setSelectedIds(ids);
         if (initial) {
           gestureRef.current = {
             kind: "move", pointerId: event.pointerId, start: world, startScreen: screen,
-            initial, before: elementsRef.current,
+            ids, before: elementsRef.current,
           };
         }
       } else {
-        setSelectedId(null);
+        if (!event.shiftKey) setSelectedIds([]);
+        gestureRef.current = {
+          kind: "marquee", pointerId: event.pointerId, start: world, startScreen: screen,
+          ids: selectedIds, additive: event.shiftKey,
+        };
+        setMarquee({ x: world.x, y: world.y, width: 0, height: 0 });
       }
       return;
     }
     if (tool === "text") {
+      event.preventDefault();
       startText(event, world);
+      return;
+    }
+    if (tool === "erase") {
+      const gesture: Gesture = { kind: "erase", pointerId: event.pointerId, start: world, startScreen: screen, before: elementsRef.current, ids: [] };
+      gestureRef.current = gesture;
+      const radius = 16 / camera.zoom;
+      const erased = (gesture.before ?? []).filter((element) => hitTest(element, world, radius));
+      gesture.ids = erased.map((element) => element.id);
+      setErasePreviewIds(gesture.ids);
       return;
     }
     const id = randomId();
     if (tool === "draw") {
-      const next: PathElement = { id, type: "freehand", points: [world], stroke, strokeWidth: 2.4 };
+      const next: PathElement = { id, type: "freehand", points: [world], stroke, strokeWidth, penStyle };
       gestureRef.current = { kind: "draw", pointerId: event.pointerId, start: world, startScreen: screen };
-      setDraft(next);
+      setCurrentDraft(next);
       return;
     }
-    if (["rectangle", "ellipse", "line", "arrow"].includes(tool)) {
+    if (["rectangle", "diamond", "ellipse", "line", "arrow"].includes(tool)) {
       const next: ShapeElement = {
         id, type: tool as ShapeKind, x: world.x, y: world.y, width: 0, height: 0,
-        stroke, strokeWidth: 2.2,
+        stroke, strokeWidth, fill, roughness: shapeStyle === "sketch" ? 2.25 : 0,
       };
       gestureRef.current = { kind: "shape", pointerId: event.pointerId, start: world, startScreen: screen };
-      setDraft(next);
+      setCurrentDraft(next);
     }
   };
 
@@ -476,23 +932,57 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     if (gesture.kind === "pan") {
+      const dx = event.clientX - gesture.startScreen.x;
+      const dy = event.clientY - gesture.startScreen.y;
       setCamera((current) => ({
         ...current,
-        x: current.x + event.clientX - gesture.startScreen.x,
-        y: current.y + event.clientY - gesture.startScreen.y,
+        x: current.x + dx,
+        y: current.y + dy,
       }));
       gesture.startScreen = { x: event.clientX, y: event.clientY };
       return;
     }
     const world = toWorld(event);
-    if (gesture.kind === "move" && gesture.initial) {
+    if (gesture.kind === "move" && gesture.before && gesture.ids) {
       const dx = world.x - gesture.start.x;
       const dy = world.y - gesture.start.y;
-      const next = elementsRef.current.map((element) => element.id === gesture.initial?.id ? translate(gesture.initial, dx, dy) : element);
+      const ids = new Set(gesture.ids);
+      const next = gesture.before.map((element) => ids.has(element.id) ? translate(element, dx, dy) : element);
       setCurrentElements(next);
       return;
     }
-    setDraft((current) => {
+    if (gesture.kind === "resize" && gesture.before && gesture.ids && gesture.originalBounds && gesture.handle) {
+      const nextBounds = resizedBounds(gesture.originalBounds, gesture.handle, world);
+      const ids = new Set(gesture.ids);
+      setCurrentElements(gesture.before.map((element) => ids.has(element.id)
+        ? resizeElement(element, gesture.originalBounds!, nextBounds)
+        : element));
+      return;
+    }
+    if (gesture.kind === "rotate" && gesture.before && gesture.ids && gesture.pivot && gesture.startAngle !== undefined) {
+      const angle = Math.atan2(world.y - gesture.pivot.y, world.x - gesture.pivot.x) - gesture.startAngle;
+      const ids = new Set(gesture.ids);
+      setCurrentElements(gesture.before.map((element) => ids.has(element.id) ? rotateElementAround(element, gesture.pivot!, angle) : element));
+      return;
+    }
+    if (gesture.kind === "curve" && gesture.before && gesture.ids) {
+      setCurrentElements(gesture.before.map((element) => element.id === gesture.ids![0] && element.type === "arrow" ? { ...element, curve: world } : element));
+      return;
+    }
+    if (gesture.kind === "erase" && gesture.before && gesture.ids) {
+      const radius = 16 / camera.zoom;
+      const touched = gesture.before.filter((element) => hitTest(element, world, radius)).map((element) => element.id);
+      gesture.ids = [...new Set([...gesture.ids, ...touched])];
+      setErasePreviewIds(gesture.ids);
+      return;
+    }
+    if (gesture.kind === "marquee") {
+      const left = Math.min(gesture.start.x, world.x);
+      const top = Math.min(gesture.start.y, world.y);
+      setMarquee({ x: left, y: top, width: Math.abs(world.x - gesture.start.x), height: Math.abs(world.y - gesture.start.y) });
+      return;
+    }
+    setCurrentDraft((current) => {
       if (!current) return current;
       if (current.type === "freehand") {
         const last = current.points[current.points.length - 1];
@@ -507,30 +997,80 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
   const onCanvasPointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
-    if (gesture.kind === "move") {
+    const end = toWorld(event);
+    if (gesture.kind === "move" || gesture.kind === "resize" || gesture.kind === "erase" || gesture.kind === "rotate" || gesture.kind === "curve") {
       const moved = Math.hypot(event.clientX - gesture.startScreen.x, event.clientY - gesture.startScreen.y) > 2;
-      if (moved && gesture.before) {
+      const changed = gesture.kind === "erase" ? (gesture.ids?.length ?? 0) > 0 : moved;
+      if (changed && gesture.before) {
+        if (gesture.kind === "erase" && gesture.ids) {
+          const erased = new Set(gesture.ids);
+          setCurrentElements(gesture.before.filter((element) => !erased.has(element.id)));
+          setSelectedIds((current) => current.filter((id) => !erased.has(id)));
+        } else if (gesture.kind === "move" && gesture.ids) {
+          const dx = end.x - gesture.start.x;
+          const dy = end.y - gesture.start.y;
+          const ids = new Set(gesture.ids);
+          setCurrentElements(gesture.before.map((element) => ids.has(element.id) ? translate(element, dx, dy) : element));
+        } else if (gesture.kind === "resize" && gesture.ids && gesture.originalBounds && gesture.handle) {
+          const nextBounds = resizedBounds(gesture.originalBounds, gesture.handle, end);
+          const ids = new Set(gesture.ids);
+          setCurrentElements(gesture.before.map((element) => ids.has(element.id)
+            ? resizeElement(element, gesture.originalBounds!, nextBounds)
+            : element));
+        } else if (gesture.kind === "rotate" && gesture.ids && gesture.pivot && gesture.startAngle !== undefined) {
+          const angle = Math.atan2(end.y - gesture.pivot.y, end.x - gesture.pivot.x) - gesture.startAngle;
+          const ids = new Set(gesture.ids);
+          setCurrentElements(gesture.before.map((element) => ids.has(element.id) ? rotateElementAround(element, gesture.pivot!, angle) : element));
+        } else if (gesture.kind === "curve" && gesture.ids) {
+          setCurrentElements(gesture.before.map((element) => element.id === gesture.ids![0] && element.type === "arrow" ? { ...element, curve: end } : element));
+        }
         undoRef.current = [...undoRef.current, gesture.before].slice(-100);
         redoRef.current = [];
         setCanUndo(true);
         setCanRedo(false);
       }
+      if (gesture.kind === "erase") setErasePreviewIds([]);
+    } else if (gesture.kind === "marquee") {
+      const end = toWorld(event);
+      const selectionBox = {
+        x: Math.min(gesture.start.x, end.x), y: Math.min(gesture.start.y, end.y),
+        width: Math.abs(end.x - gesture.start.x), height: Math.abs(end.y - gesture.start.y),
+      };
+      const found = elementsRef.current.filter((element) => boxesOverlap(bounds(element), selectionBox)).map((element) => element.id);
+      setSelectedIds(gesture.additive ? [...new Set([...(gesture.ids ?? []), ...found])] : found);
+      setMarquee(null);
     } else if (gesture.kind === "draw" || gesture.kind === "shape") {
-      const completed = draft;
+      const completed = draftRef.current;
       const moved = Math.hypot(event.clientX - gesture.startScreen.x, event.clientY - gesture.startScreen.y) > 2;
       if (completed && moved) {
-        commit([...elementsRef.current, completed]);
-        setSelectedId(completed.id);
+        const finalElement = completed.type === "freehand"
+          ? (() => {
+              const last = completed.points[completed.points.length - 1];
+              return Math.hypot(end.x - last.x, end.y - last.y) > 0.1 / camera.zoom
+                ? { ...completed, points: [...completed.points, end] }
+                : completed;
+            })()
+          : completed.type === "text"
+            ? completed
+            : { ...completed, width: end.x - gesture.start.x, height: end.y - gesture.start.y };
+        commit([...elementsRef.current, finalElement]);
+        setSelectedIds([finalElement.id]);
+        if (!keepToolActive) setTool("select");
       }
-      setDraft(null);
+      setCurrentDraft(null);
     }
     gestureRef.current = null;
+    setErasePreviewIds([]);
   };
 
   const onWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
     event.preventDefault();
-    if (event.shiftKey) {
-      setCamera((current) => ({ ...current, x: current.x - event.deltaY }));
+    if (!event.metaKey && !event.ctrlKey) {
+      setCamera((current) => ({
+        ...current,
+        x: current.x - event.deltaX - (event.shiftKey ? event.deltaY : 0),
+        y: current.y - (event.shiftKey ? 0 : event.deltaY),
+      }));
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
@@ -538,17 +1078,56 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
     const sy = event.clientY - rect.top;
     const factor = Math.exp(-event.deltaY * 0.0012);
     setCamera((current) => {
-      const zoom = Math.min(4, Math.max(0.2, current.zoom * factor));
-      const worldX = (sx - current.x) / current.zoom;
-      const worldY = (sy - current.y) / current.zoom;
-      return { x: sx - worldX * zoom, y: sy - worldY * zoom, zoom };
+      const zoom = Math.min(16, Math.max(0.05, current.zoom * factor));
+      const radians = (current.rotation ?? 0) * Math.PI / 180;
+      const screenDx = sx - current.x;
+      const screenDy = sy - current.y;
+      const worldX = (screenDx * Math.cos(radians) + screenDy * Math.sin(radians)) / current.zoom;
+      const worldY = (-screenDx * Math.sin(radians) + screenDy * Math.cos(radians)) / current.zoom;
+      const scaledX = (worldX * Math.cos(radians) - worldY * Math.sin(radians)) * zoom;
+      const scaledY = (worldX * Math.sin(radians) + worldY * Math.cos(radians)) * zoom;
+      return { ...current, x: sx - scaledX, y: sy - scaledY, zoom };
     });
   };
 
   useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onDown = (event: PointerEvent) => onCanvasPointerDown(event as unknown as ReactPointerEvent<SVGSVGElement>);
+    const onMove = (event: PointerEvent) => {
+      lastPointerMoveAtRef.current = Date.now();
+      onCanvasPointerMove(event as unknown as ReactPointerEvent<SVGSVGElement>);
+    };
+    const onMouseMove = (event: MouseEvent) => {
+      const gesture = gestureRef.current;
+      if (!gesture || (gesture.kind === "pan" && Date.now() - lastPointerMoveAtRef.current < 24)) return;
+      onCanvasPointerMove({ clientX: event.clientX, clientY: event.clientY, pointerId: gesture.pointerId } as ReactPointerEvent<SVGSVGElement>);
+    };
+    const onUp = (event: PointerEvent) => onCanvasPointerUp(event as unknown as ReactPointerEvent<SVGSVGElement>);
+    const onCanvasWheel = (event: WheelEvent) => onWheel(event as unknown as ReactWheelEvent<SVGSVGElement>);
+    svg.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    svg.addEventListener("wheel", onCanvasWheel, { passive: false });
+    return () => {
+      svg.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      svg.removeEventListener("wheel", onCanvasWheel);
+    };
+  });
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
+      if (
+        target?.isContentEditable ||
+        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')
+      ) return;
       if (event.code === "Space") { event.preventDefault(); setSpaceDown(true); return; }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -556,13 +1135,18 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); return; }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d") { event.preventDefault(); duplicateSelected(); return; }
       if (event.key === "Backspace" || event.key === "Delete") {
-        if (!selectedId) return;
-        commit(elementsRef.current.filter((element) => element.id !== selectedId));
-        setSelectedId(null);
+        deleteSelected();
         return;
       }
-      if (event.key === "Escape") { setSelectedId(null); setDraft(null); setTextDraft(null); return; }
+      if (event.key === "Escape") { setSelectedIds([]); setCurrentDraft(null); gestureRef.current = null; setErasePreviewIds([]); textDraftRef.current = null; setTextDraft(null); setMarquee(null); setPropertiesOpen(false); return; }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        if (event.shiftKey) ungroupSelected(); else groupSelected();
+        return;
+      }
+      if (event.key.toLowerCase() === "q") { setKeepToolActive((active) => !active); return; }
       const shortcut = TOOLS.find((item) => item.shortcut.toLowerCase() === event.key.toLowerCase());
       if (shortcut) setTool(shortcut.id);
     };
@@ -573,74 +1157,296 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [commit, redo, selectedId, undo]);
+  }, [deleteSelected, duplicateSelected, redo, undo, setCurrentDraft, groupSelected, ungroupSelected]);
 
   const zoomBy = (factor: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
     const sx = rect ? rect.width / 2 : 0;
     const sy = rect ? rect.height / 2 : 0;
     setCamera((current) => {
-      const zoom = Math.min(4, Math.max(0.2, current.zoom * factor));
-      const worldX = (sx - current.x) / current.zoom;
-      const worldY = (sy - current.y) / current.zoom;
-      return { x: sx - worldX * zoom, y: sy - worldY * zoom, zoom };
+      const zoom = Math.min(16, Math.max(0.05, current.zoom * factor));
+      const radians = (current.rotation ?? 0) * Math.PI / 180;
+      const screenDx = sx - current.x;
+      const screenDy = sy - current.y;
+      const worldX = (screenDx * Math.cos(radians) + screenDy * Math.sin(radians)) / current.zoom;
+      const worldY = (-screenDx * Math.sin(radians) + screenDy * Math.cos(radians)) / current.zoom;
+      const scaledX = (worldX * Math.cos(radians) - worldY * Math.sin(radians)) * zoom;
+      const scaledY = (worldX * Math.sin(radians) + worldY * Math.cos(radians)) * zoom;
+      return { ...current, x: sx - scaledX, y: sy - scaledY, zoom };
     });
   };
 
   const drawnElements = draft ? [...elements, draft] : elements;
-  const textStyle: CSSProperties = textDraft ? { left: textDraft.screenX + 4, top: textDraft.screenY + 4 } : {};
-  const cursorClass = tool === "draw" ? "cursor-draw" : tool === "text" ? "cursor-text" : tool === "pan" || spaceDown ? "cursor-pan" : "";
+  const textStyle: CSSProperties = textDraft ? { left: textDraft.screenX + 4, top: textDraft.screenY + 4, fontFamily: textDraft.fontFamily } : {};
+  const selectionBox = combinedBounds(elements.filter((element) => selectedIds.includes(element.id) && !erasePreviewIds.includes(element.id)));
+  const cursorClass = tool === "draw" ? "cursor-draw" : tool === "text" ? "cursor-text" : tool === "erase" ? "cursor-erase" : tool === "pan" || spaceDown ? "cursor-pan" : "";
+  const gridSize = 24 * camera.zoom;
+  const effectiveBackground = darkMode ? "#1d1e24" : "#fffefa";
+  const minimapBounds = combinedBounds(elements) ?? { x: -500, y: -350, width: 1000, height: 700 };
+  const minimapWidth = 180;
+  const minimapHeight = 112;
+  const minimapScale = Math.min((minimapWidth - 16) / minimapBounds.width, (minimapHeight - 16) / minimapBounds.height);
+  const minimapOffsetX = (minimapWidth - minimapBounds.width * minimapScale) / 2 - minimapBounds.x * minimapScale;
+  const minimapOffsetY = (minimapHeight - minimapBounds.height * minimapScale) / 2 - minimapBounds.y * minimapScale;
+
+  const jumpFromMinimap = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const worldX = minimapBounds.x + ((event.clientX - rect.left) / rect.width) * minimapWidth / minimapScale - (minimapWidth / minimapScale - minimapBounds.width) / 2;
+    const worldY = minimapBounds.y + ((event.clientY - rect.top) / rect.height) * minimapHeight / minimapScale - (minimapHeight / minimapScale - minimapBounds.height) / 2;
+    const canvas = svgRef.current?.getBoundingClientRect();
+    if (!canvas) return;
+    setCamera((current) => ({ ...current, x: canvas.width / 2 - worldX * current.zoom, y: canvas.height / 2 - worldY * current.zoom }));
+  };
 
   return (
     <main className="native-whiteboard">
       <header className="native-header">
-        <div className="native-brand"><span className="native-brand-mark">t</span><span>TeachIt Canvas <small>PREVIEW</small></span></div>
+        <div className="native-brand"><img className="native-brand-mark" src="/zenvas-mark.svg" alt="" /><span>zenvas</span></div>
+        <input className="native-board-name" aria-label="Board name" value={boardName} onChange={(event) => setBoardName(event.target.value)} />
         <div className="native-toolbar" role="toolbar" aria-label="Whiteboard tools">
           {TOOLS.map((item) => (
             <ToolbarButton key={item.id} active={tool === item.id} label={item.label} shortcut={item.shortcut} onClick={() => setTool(item.id)}>
               <ToolGlyph tool={item.id} />
             </ToolbarButton>
           ))}
+          <ToolbarButton active={keepToolActive} label="Keep tool active after drawing" shortcut="Q" onClick={() => setKeepToolActive((active) => !active)}>↻</ToolbarButton>
           <span className="native-divider" />
           <ToolbarButton disabled={!canUndo} label="Undo" shortcut="⌘Z" onClick={undo}>{"↶"}</ToolbarButton>
           <ToolbarButton disabled={!canRedo} label="Redo" shortcut="⌘⇧Z" onClick={redo}>{"↷"}</ToolbarButton>
+          <span className="native-divider" />
+          <ToolbarButton disabled={selectedIds.length < 2} label="Group selected elements" shortcut="⌘G" onClick={groupSelected}>⧉</ToolbarButton>
+          <ToolbarButton disabled={!elements.some((element) => selectedIds.includes(element.id) && element.groupId)} label="Ungroup selected elements" shortcut="⌘⇧G" onClick={ungroupSelected}>⊞</ToolbarButton>
         </div>
         <div className="native-actions">{actions}</div>
       </header>
-      <div className={`native-canvas-shell ${cursorClass}`}>
-        <div className="native-palette" role="group" aria-label="Stroke color">
-          {COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              className={`native-color${stroke === color ? " is-active" : ""}`}
-              style={{ backgroundColor: color }}
-              aria-label={`Use ${color} stroke`}
-              aria-pressed={stroke === color}
-              onClick={() => setStroke(color)}
-            />
-          ))}
+      <div
+        className={`native-canvas-shell ${cursorClass}`}
+        style={{
+          backgroundColor: effectiveBackground,
+          backgroundImage: "radial-gradient(currentColor 0.75px, transparent 0.85px)",
+          backgroundSize: `${gridSize}px ${gridSize}px`,
+          backgroundPosition: `${camera.x % gridSize}px ${camera.y % gridSize}px`,
+          color: darkMode ? "rgb(100 100 110 / 32%)" : "rgb(130 125 115 / 24%)",
+        }}
+      >
+        {navigationOpen && <aside className="native-board-menu native-navigation-menu" aria-label="Canvas navigation">
+          <header><strong>Jump to object</strong><button type="button" aria-label="Close navigation" onClick={() => setNavigationOpen(false)}>×</button></header>
+          {elements.length === 0 ? <p>Objects will appear here as you draw.</p> : elements.map((element, index) => <button className="native-navigation-item" type="button" key={element.id} onClick={() => { jumpToObject(element); setNavigationOpen(false); }}>
+            <span>{element.type === "text" ? (element.text.split("\n")[0] || "Text") : ("label" in element ? element.label : undefined) || `${element.type} ${index + 1}`}</span>
+            <time>{index + 1}</time>
+          </button>)}
+        </aside>}
+        <button type="button" className="native-navigation-toggle" onClick={() => setNavigationOpen((open) => !open)} aria-expanded={navigationOpen}>Jump to object</button>
+        <button
+          type="button"
+          className={`native-properties-toggle${propertiesOpen ? " is-active" : ""}`}
+          onClick={() => setPropertiesOpen((open) => !open)}
+          aria-label="Drawing style menu"
+          aria-expanded={propertiesOpen}
+          title="Stroke color, width, and fill"
+        >
+          <span aria-hidden="true">☰</span>
+        </button>
+        {propertiesOpen && <aside className="native-properties-menu" aria-label="Drawing style">
+        <div className="native-palette">
+          <div className="native-property-group" role="group" aria-label="Stroke color">
+            <span>Stroke</span>
+            <div className="native-property-options">
+              {COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  className={`native-color${stroke === color ? " is-active" : ""}`}
+                  style={{ backgroundColor: color }}
+                  aria-label={`Use ${color} stroke`}
+                  aria-pressed={stroke === color}
+                  onClick={() => chooseStroke(color)}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="native-property-group" role="group" aria-label="Stroke width">
+            <span>Width</span>
+            <div className="native-property-options">
+              {STROKE_WIDTHS.map((width) => (
+                <button
+                  key={width}
+                  type="button"
+                  className={`native-width${strokeWidth === width ? " is-active" : ""}`}
+                  aria-label={`Stroke width ${width}`}
+                  aria-pressed={strokeWidth === width}
+                  onClick={() => chooseStrokeWidth(width)}
+                ><span style={{ height: Math.max(2, width) }} /></button>
+              ))}
+            </div>
+          </div>
+          <div className="native-property-group" role="group" aria-label="Pen style">
+            <span>Pen style</span>
+            <div className="native-style-options">
+              {PEN_STYLES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`native-style-chip${penStyle === item.id ? " is-active" : ""}`}
+                  aria-pressed={penStyle === item.id}
+                  onClick={() => setPenStyle(item.id)}
+                >{item.label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="native-property-group" role="group" aria-label="Shape edge style">
+            <span>Shape edges</span>
+            <div className="native-style-options">
+              {(["sketch", "straight"] as const).map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  className={`native-style-chip${shapeStyle === style ? " is-active" : ""}`}
+                  aria-pressed={shapeStyle === style}
+                  onClick={() => setShapeStyle(style)}
+                >{style === "sketch" ? "Hand-drawn" : "Straight"}</button>
+              ))}
+            </div>
+          </div>
+          <div className="native-property-group" role="group" aria-label="Text style">
+            <span>Text font</span>
+            <div className="native-style-options">
+              <button
+                type="button"
+                className={`native-style-chip${textFontFamily === HANDWRITTEN_FONT ? " is-active" : ""}`}
+                aria-pressed={textFontFamily === HANDWRITTEN_FONT}
+                onClick={() => setTextFontFamily(HANDWRITTEN_FONT)}
+              >Handwritten</button>
+              <button
+                type="button"
+                className={`native-style-chip${textFontFamily === CLEAN_FONT ? " is-active" : ""}`}
+                aria-pressed={textFontFamily === CLEAN_FONT}
+                onClick={() => setTextFontFamily(CLEAN_FONT)}
+              >Clean</button>
+            </div>
+          </div>
+          <div className="native-property-group" role="group" aria-label="Shape fill">
+            <span>Fill</span>
+            <div className="native-property-options">
+              {FILLS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  className={`native-fill${fill === color ? " is-active" : ""}${color === "transparent" ? " is-transparent" : ""}`}
+                  style={{ backgroundColor: color === "transparent" ? "#fff" : color }}
+                  aria-label={color === "transparent" ? "No fill" : `Use ${color} fill`}
+                  aria-pressed={fill === color}
+                  onClick={() => chooseFill(color)}
+                />
+              ))}
+            </div>
+          </div>
         </div>
+        </aside>}
         <svg
           ref={svgRef}
           className="native-canvas"
           aria-label="TeachIt drawing canvas"
-          onPointerDown={onCanvasPointerDown}
-          onPointerMove={onCanvasPointerMove}
-          onPointerUp={onCanvasPointerUp}
-          onPointerCancel={onCanvasPointerUp}
-          onWheel={onWheel}
         >
-          <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
+          <rect
+            className="native-canvas-hit-area"
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            fill="transparent"
+            pointerEvents="all"
+          />
+          <g transform={`translate(${camera.x} ${camera.y}) rotate(${camera.rotation ?? 0}) scale(${camera.zoom})`}>
             {drawnElements.map((element) => (
               <ElementView
                 key={element.id}
                 element={element}
-                selected={selectedId === element.id && element !== draft}
+                erasing={erasePreviewIds.includes(element.id)}
+                darkMode={darkMode}
               />
             ))}
+            {selectionBox && (
+              <g className="native-selection-box">
+                <rect
+                  x={selectionBox.x - 5}
+                  y={selectionBox.y - 5}
+                  width={selectionBox.width + 10}
+                  height={selectionBox.height + 10}
+                  rx={3}
+                  fill="none"
+                  stroke="#715ed5"
+                  strokeWidth={1.2}
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+                {RESIZE_HANDLES.map((handle) => (
+                  <g key={handle.id} style={{ cursor: handle.cursor }}>
+                    <circle
+                      data-resize-handle={handle.id}
+                      cx={selectionBox.x + selectionBox.width * handle.x}
+                      cy={selectionBox.y + selectionBox.height * handle.y}
+                      r={12 / camera.zoom}
+                      fill="transparent"
+                      stroke="transparent"
+                      style={{ pointerEvents: "all" }}
+                    />
+                    <circle
+                      cx={selectionBox.x + selectionBox.width * handle.x}
+                      cy={selectionBox.y + selectionBox.height * handle.y}
+                      r={5 / camera.zoom}
+                      fill="#fff"
+                      stroke="#715ed5"
+                      strokeWidth={1.4 / camera.zoom}
+                      pointerEvents="none"
+                    />
+                  </g>
+                ))}
+                <g style={{ cursor: "grab" }}>
+                  <circle
+                    data-rotate-handle="true"
+                    cx={selectionBox.x + selectionBox.width / 2}
+                    cy={selectionBox.y - 25 / camera.zoom}
+                    r={12 / camera.zoom}
+                    fill="transparent"
+                    stroke="transparent"
+                    style={{ pointerEvents: "all" }}
+                  />
+                  <circle
+                    cx={selectionBox.x + selectionBox.width / 2}
+                    cy={selectionBox.y - 25 / camera.zoom}
+                    r={5 / camera.zoom}
+                    fill="#fff"
+                    stroke="#715ed5"
+                    strokeWidth={1.4 / camera.zoom}
+                    pointerEvents="none"
+                  />
+                </g>
+                {selectedIds.length === 1 && elements.find((element) => element.id === selectedIds[0])?.type === "arrow" && (() => {
+                  const arrow = elements.find((element) => element.id === selectedIds[0]) as ShapeElement;
+                  const curve = arrow.curve ?? { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 };
+                  return <g style={{ cursor: "move" }}>
+                    <circle data-curve-handle={arrow.id} cx={curve.x} cy={curve.y} r={11 / camera.zoom} fill="transparent" stroke="transparent" style={{ pointerEvents: "all" }} />
+                    <circle cx={curve.x} cy={curve.y} r={4 / camera.zoom} fill="#fff" stroke="#2387a5" strokeWidth={1.5 / camera.zoom} pointerEvents="none" />
+                  </g>;
+                })()}
+              </g>
+            )}
+            {marquee && (
+              <rect
+                x={marquee.x}
+                y={marquee.y}
+                width={marquee.width}
+                height={marquee.height}
+                fill="rgb(111 89 217 / 10%)"
+                stroke="#715ed5"
+                strokeWidth={1 / camera.zoom}
+                strokeDasharray={`${4 / camera.zoom} ${4 / camera.zoom}`}
+                pointerEvents="none"
+              />
+            )}
           </g>
-          <rect className="native-canvas-hit-area" x="0" y="0" width="100%" height="100%" fill="transparent" pointerEvents="none" />
         </svg>
         {textDraft && (
           <textarea
@@ -650,10 +1456,10 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
             aria-label="Type text for the canvas"
             placeholder="Type something…"
             autoFocus
-            onChange={(event) => setTextValue(event.target.value)}
+            onChange={(event) => { textValueRef.current = event.target.value; setTextValue(event.target.value); }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); commitText(); }
-              if (event.key === "Escape") setTextDraft(null);
+              if (event.key === "Escape") { textDraftRef.current = null; setTextDraft(null); }
             }}
             onBlur={commitText}
           />
@@ -661,11 +1467,41 @@ export function TeachItCanvas({ actions }: { actions: React.ReactNode }) {
         {!loaded && <div className="native-loading">Opening your canvas…</div>}
         {loaded && elements.length === 0 && <div className="native-empty-hint">Choose a tool and start sketching</div>}
         <div className="native-zoom-controls" aria-label="Canvas zoom controls">
+          <button type="button" aria-label="Rotate canvas counterclockwise" title="Rotate canvas counterclockwise" onClick={() => setCamera((current) => ({ ...current, rotation: (current.rotation ?? 0) - 15 }))}>↶</button>
           <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(0.85)}>−</button>
           <span>{Math.round(camera.zoom * 100)}%</span>
           <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.18)}>+</button>
-          <button type="button" className="native-reset-zoom" onClick={() => setCamera({ x: 0, y: 0, zoom: 1 })}>Reset</button>
+          <button type="button" aria-label="Rotate canvas clockwise" title="Rotate canvas clockwise" onClick={() => setCamera((current) => ({ ...current, rotation: (current.rotation ?? 0) + 15 }))}>↷</button>
+          <button type="button" className="native-reset-zoom" onClick={() => setCamera({ x: 0, y: 0, zoom: 1, rotation: 0 })}>Reset</button>
         </div>
+        {minimapOpen && <div className="native-minimap" aria-label="Canvas minimap">
+          <header><span>Overview</span><button type="button" aria-label="Close minimap" onClick={() => setMinimapOpen(false)}>×</button></header>
+          <svg viewBox={`0 0 ${minimapWidth} ${minimapHeight}`} onPointerDown={jumpFromMinimap} role="button" aria-label="Click to jump to an area of the canvas">
+            <rect width={minimapWidth} height={minimapHeight} rx="5" fill={effectiveBackground} />
+            <g transform={`translate(${minimapOffsetX} ${minimapOffsetY}) scale(${minimapScale})`} pointerEvents="none">
+              {elements.map((element) => <ElementView key={`map-${element.id}`} element={element} darkMode={darkMode} />)}
+            </g>
+            {(() => {
+              const rect = svgRef.current?.getBoundingClientRect();
+              if (!rect) return null;
+              const viewWidth = rect.width / camera.zoom;
+              const viewHeight = rect.height / camera.zoom;
+              const worldLeft = -camera.x / camera.zoom;
+              const worldTop = -camera.y / camera.zoom;
+              return <rect
+                x={minimapOffsetX + worldLeft * minimapScale}
+                y={minimapOffsetY + worldTop * minimapScale}
+                width={viewWidth * minimapScale}
+                height={viewHeight * minimapScale}
+                fill="rgb(111 89 217 / 8%)"
+                stroke="#715ed5"
+                strokeWidth="1.5"
+                pointerEvents="none"
+              />;
+            })()}
+          </svg>
+        </div>}
+        {!minimapOpen && <button type="button" className="native-minimap-toggle" onClick={() => setMinimapOpen(true)}>Overview</button>}
         <div className="native-save-status" role="status">{saveNotice}</div>
       </div>
     </main>
@@ -677,10 +1513,12 @@ function ToolGlyph({ tool }: { tool: Tool }) {
     case "select": return <svg viewBox="0 0 24 24"><path d="M6 3l12 10-6 .7-2.7 6.1L6 3Z" /></svg>;
     case "draw": return <svg viewBox="0 0 24 24"><path d="M4 18c5-10 7 5 16-11" /></svg>;
     case "rectangle": return <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" /></svg>;
+    case "diamond": return <svg viewBox="0 0 24 24"><path d="m12 3 9 9-9 9-9-9 9-9Z" /></svg>;
     case "ellipse": return <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="7" /></svg>;
     case "line": return <svg viewBox="0 0 24 24"><path d="M5 18 19 6" /></svg>;
     case "arrow": return <svg viewBox="0 0 24 24"><path d="M4 18 19 6m-7 0h7v7" /></svg>;
     case "text": return <svg viewBox="0 0 24 24"><path d="M4 6h16M12 6v13m-4 0h8" /></svg>;
+    case "erase": return <svg viewBox="0 0 24 24"><path d="m6 15 8-9a2 2 0 0 1 3 0l3 3a2 2 0 0 1 0 3l-8 9H8l-4-4a2 2 0 0 1 0-3l2-2Z" /><path d="m8 11 8 8" /></svg>;
     case "pan": return <svg viewBox="0 0 24 24"><path d="M8 11V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v7-3a1.5 1.5 0 0 1 3 0v6c0 4-2 7-6 7h-2c-2 0-3-1-4-2l-4-4a1.5 1.5 0 0 1 2-2l3 2" /></svg>;
   }
 }

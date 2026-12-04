@@ -1,12 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("teachItDesktop", {
-  onOpenFile(callback) {
-    const listener = (_event, file) => callback(file);
-    ipcRenderer.on("teachit:open-file", listener);
-    ipcRenderer.send("teachit:ready");
-    return () => ipcRenderer.removeListener("teachit:open-file", listener);
-  },
   startRecording(mimeType) {
     return ipcRenderer.invoke("teachit:recording-start", mimeType);
   },
@@ -18,5 +12,29 @@ contextBridge.exposeInMainWorld("teachItDesktop", {
   },
   cancelRecording() {
     return ipcRenderer.invoke("teachit:recording-cancel");
+  },
+  getCurrentWorkspace() {
+    return ipcRenderer.invoke("teachit:workspace-current");
+  },
+  selectWorkspaceFolder() {
+    return ipcRenderer.invoke("teachit:workspace-select");
+  },
+  closeWorkspaceFolder() {
+    return ipcRenderer.invoke("teachit:workspace-close");
+  },
+  readWorkspaceFile(relativePath) {
+    return ipcRenderer.invoke("teachit:workspace-read", relativePath);
+  },
+  readWorkspaceDocument(relativePath) {
+    return ipcRenderer.invoke("teachit:workspace-read-document", relativePath);
+  },
+  writeWorkspaceFile(relativePath, contents) {
+    return ipcRenderer.invoke("teachit:workspace-write", relativePath, contents);
+  },
+  runWorkspaceFile(relativePath) {
+    return ipcRenderer.invoke("teachit:workspace-run", relativePath);
+  },
+  createWorkspaceFile(name) {
+    return ipcRenderer.invoke("teachit:workspace-create", name);
   },
 });
