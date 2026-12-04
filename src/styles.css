@@ -29,6 +29,31 @@ html[data-theme="dark"] body { background: #17181d; }
   overflow: hidden;
 }
 
+.teachit-temporary-ink {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  touch-action: none;
+}
+.teachit-temporary-ink__stroke {
+  fill: none;
+  stroke: #e5483f;
+  stroke-width: 3.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 20%));
+  pointer-events: none;
+  transition: opacity 250ms ease-out;
+}
+.teachit-temporary-ink__stroke.is-fading { opacity: 0; }
+.whiteboard.is-temporary-pen-active .teachit-native-layout iframe,
+.whiteboard.is-temporary-pen-active .teachit-native-layout webview { pointer-events: none; }
+
 .teachit-native-layout.has-code-panel > .native-whiteboard {
   right: var(--teachit-code-width);
 }
@@ -777,6 +802,84 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-canvas-shell.cursor-pan .native-canvas { cursor: grab; }
 .native-canvas-shell.cursor-pan:active .native-canvas { cursor: grabbing; }
 .native-canvas-shell.cursor-erase .native-canvas { cursor: cell; }
+
+.native-feature-rail {
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  left: 14px;
+  display: flex;
+  width: 44px;
+  max-height: calc(100% - 112px);
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  overflow-y: auto;
+  transform: translateY(-50%);
+  border: 1px solid #e9e5dc;
+  border-radius: 13px;
+  padding: 7px 4px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 5px 18px rgb(40 34 25 / 12%);
+}
+.native-feature-rail-label { padding: 2px 0 5px; color: #9a948c; font-size: 8px; font-weight: 750; letter-spacing: .08em; }
+.native-feature-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #4e4a52;
+  font: 20px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.native-feature-button:hover { background: #f2effb; color: #604cc5; }
+.native-feature-button.is-active { background: #ebe7fb; color: #5f49c1; }
+.native-feature-separator { width: 24px; height: 1px; flex: 0 0 1px; margin: 3px 0; background: #e8e4dc; }
+.native-file-input { display: none; }
+.native-rulers { position: absolute; z-index: 2; inset: 0; pointer-events: none; color: #8e877b; font-size: 9px; }
+.native-ruler-horizontal {
+  position: absolute; top: 0; right: 0; left: 64px; height: 22px;
+  display: flex; justify-content: space-around; align-items: flex-start;
+  border-bottom: 1px solid #c9c2b5; background: repeating-linear-gradient(90deg, transparent 0 9px, #aaa294 9px 10px, transparent 10px 19px, #aaa294 19px 20px, transparent 20px 49px, #aaa294 49px 50px), rgb(255 254 250 / 88%);
+}
+.native-ruler-vertical {
+  position: absolute; top: 23px; bottom: 0; left: 0; width: 22px;
+  display: flex; flex-direction: column; justify-content: space-around; align-items: flex-start;
+  border-right: 1px solid #c9c2b5; background: repeating-linear-gradient(180deg, transparent 0 9px, #aaa294 9px 10px, transparent 10px 19px, #aaa294 19px 20px, transparent 20px 49px, #aaa294 49px 50px), rgb(255 254 250 / 88%);
+  writing-mode: vertical-rl;
+}
+.native-lasso-preview { fill: rgb(111 89 217 / 9%); stroke: #715ed5; stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.canvas-sticky-note { width: 100%; height: 100%; box-sizing: border-box; resize: none; border: 1px solid #d8ad48; border-radius: 8px; padding: 12px; background: #fff1b8; color: #3a3429; font: 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: 0 4px 12px rgb(54 45 26 / 14%); }
+.canvas-table { width: 100%; height: 100%; table-layout: fixed; border-collapse: collapse; background: #fff; font: 12px/1.35 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.canvas-table td { border: 1px solid #a9a4b0; padding: 0; }
+.canvas-table tr:first-child { background: #eeeaff; }
+.canvas-table input { width: 100%; height: 100%; box-sizing: border-box; border: 0; padding: 6px; background: transparent; color: #2e2b33; font: inherit; outline-color: #7664ce; }
+.canvas-form-item { display: flex; height: 100%; box-sizing: border-box; align-items: center; gap: 10px; border: 1px solid #d8d3df; border-radius: 8px; padding: 8px 12px; background: #fff; color: #38343e; font: 14px/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: 0 3px 10px rgb(40 34 25 / 9%); }
+.canvas-form-item input { width: 17px; height: 17px; accent-color: #6954c7; }
+.canvas-form-item input:checked + span { color: #85808b; text-decoration: line-through; }
+.canvas-embed-card { display: flex; width: 100%; height: 100%; box-sizing: border-box; flex-direction: column; gap: 5px; overflow: hidden; border: 1px solid #d9d5df; border-radius: 9px; padding: 8px; background: #fff; color: #393641; font: 12px/1.35 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: 0 3px 10px rgb(40 34 25 / 9%); }
+.canvas-embed-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-embed-card iframe { width: 100%; flex: 1; min-height: 0; border: 1px solid #eeebf1; border-radius: 5px; background: #f7f6f9; }
+.canvas-media-video { width: 100%; height: 100%; border: 1px solid #d9d5df; border-radius: 8px; background: #17181d; }
+.canvas-media-audio { width: 100%; height: 100%; }
+.whiteboard.is-dark .native-feature-rail { border-color: #41424c; background: rgb(39 40 48 / 97%); }
+.whiteboard.is-dark .native-feature-rail-label { color: #9d9ba8; }
+.whiteboard.is-dark .native-feature-button { color: #d9d7e1; }
+.whiteboard.is-dark .native-feature-button:hover,
+.whiteboard.is-dark .native-feature-button.is-active { background: #39344f; color: #c8bcff; }
+.whiteboard.is-dark .native-feature-separator { background: #44454e; }
+.whiteboard.is-dark .native-ruler-horizontal,
+.whiteboard.is-dark .native-ruler-vertical { border-color: #55545e; background-color: rgb(31 32 39 / 94%); color: #bbb8c4; }
+.whiteboard.is-dark .canvas-table { background: #25262d; color: #e7e5ed; }
+.whiteboard.is-dark .canvas-table tr:first-child { background: #39344f; }
+.whiteboard.is-dark .canvas-table input { color: #e7e5ed; }
+.whiteboard.is-dark .canvas-form-item,
+.whiteboard.is-dark .canvas-embed-card { border-color: #4a4b55; background: #282930; color: #e7e5ed; }
 
 .native-properties-toggle {
   position: absolute;

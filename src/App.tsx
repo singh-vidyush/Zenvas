@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { TeachItCanvas } from "./TeachItCanvas";
 
 const CodeWorkspace = lazy(() => import("./CodeWorkspace").then(({ CodeWorkspace: workspace }) => ({ default: workspace })));
@@ -13,6 +13,96 @@ type DesktopBridge = {
 
 function getDesktopBridge() {
   return (window as Window & { teachItDesktop?: DesktopBridge }).teachItDesktop;
+}
+
+type InkPoint = { x: number; y: number };
+type InkStroke = { id: number; pointerId: number; points: InkPoint[]; fading: boolean };
+
+function TemporaryInkOverlay({ enabled, containerRef }: { enabled: boolean; containerRef: RefObject<HTMLDivElement | null> }) {
+  const [strokes, setStrokes] = useState<InkStroke[]>([]);
+  const activeStroke = useRef<InkStroke | null>(null);
+  const timers = useRef<number[]>([]);
+  const overlayRef = useRef<SVGSVGElement>(null);
+
+  useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), []);
+
+  const finalizeActiveStroke = (point?: InkPoint) => {
+    const active = activeStroke.current;
+    if (!active) return;
+    const finalStroke = { ...active, points: point ? [...active.points, point] : active.points };
+    activeStroke.current = null;
+    setStrokes((current) => current.map((stroke) => stroke.id === active.id ? finalStroke : stroke));
+    const fadeTimer = window.setTimeout(() => {
+      setStrokes((current) => current.map((stroke) => stroke.id === finalStroke.id ? { ...stroke, fading: true } : stroke));
+      const removeTimer = window.setTimeout(() => setStrokes((current) => current.filter((stroke) => stroke.id !== finalStroke.id)), 250);
+      timers.current.push(removeTimer);
+    }, 750);
+    timers.current.push(fadeTimer);
+  };
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!enabled || !container) return;
+    const localPoint = (event: PointerEvent): InkPoint => {
+      const rect = overlayRef.current?.getBoundingClientRect();
+      return rect ? { x: event.clientX - rect.left, y: event.clientY - rect.top } : { x: event.clientX, y: event.clientY };
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (event.button !== 0 || target.closest("button, input, textarea, select, a, [role='button'], [role='menuitem'], [role='separator'], .teachit-code-resize, .teachit-code-tree-resize")) return;
+      const stroke = { id: Date.now() + Math.random(), pointerId: event.pointerId, points: [localPoint(event)], fading: false };
+      activeStroke.current = stroke;
+      setStrokes((current) => [...current, stroke]);
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const active = activeStroke.current;
+      if (!active || event.pointerId !== active.pointerId) return;
+      active.points = [...active.points, localPoint(event)];
+      setStrokes((current) => current.map((stroke) => stroke.id === active.id ? { ...active, points: active.points } : stroke));
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    const finishStroke = (event: PointerEvent) => {
+      const active = activeStroke.current;
+      if (!active || event.pointerId !== active.pointerId) return;
+      finalizeActiveStroke(localPoint(event));
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    const onWindowBlur = () => finalizeActiveStroke();
+    container.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointermove", onPointerMove, true);
+    document.addEventListener("pointerup", finishStroke, true);
+    document.addEventListener("pointercancel", finishStroke, true);
+    window.addEventListener("blur", onWindowBlur, true);
+    return () => {
+      container.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointermove", onPointerMove, true);
+      document.removeEventListener("pointerup", finishStroke, true);
+      document.removeEventListener("pointercancel", finishStroke, true);
+      window.removeEventListener("blur", onWindowBlur, true);
+      finalizeActiveStroke();
+    };
+  }, [enabled, containerRef]);
+
+  return (
+    <svg
+      ref={overlayRef}
+      className="teachit-temporary-ink"
+      aria-label={enabled ? "Temporary red pen layer" : undefined}
+      aria-hidden={!enabled}
+    >
+      {strokes.map((stroke) => (
+        <polyline
+          key={stroke.id}
+          className={`teachit-temporary-ink__stroke${stroke.fading ? " is-fading" : ""}`}
+          points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")}
+        />
+      ))}
+    </svg>
+  );
 }
 
 function CameraPreview({ stream }: { stream: MediaStream }) {
@@ -151,6 +241,8 @@ function formatRecorderError(error: unknown, purpose: "camera" | "recording" = "
 
 export default function App() {
   const [codePanelOpen, setCodePanelOpen] = useState(false);
+  const [pointerMode, setPointerMode] = useState(false);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const [codePanelWidth, setCodePanelWidth] = useState(500);
   const [darkMode, setDarkMode] = useState(() => {
     try { return window.localStorage.getItem("teachit-theme") === "dark"; }
@@ -351,8 +443,9 @@ export default function App() {
   );
 
   return (
-    <main className={`whiteboard${darkMode ? " is-dark" : ""}`}>
+    <main className={`whiteboard${darkMode ? " is-dark" : ""}${pointerMode ? " is-temporary-pen-active" : ""}`}>
       <div
+        ref={layoutRef}
         className={`teachit-native-layout${codePanelOpen ? " has-code-panel" : ""}`}
         style={{ "--teachit-code-width": `${codePanelWidth}px` } as CSSProperties}
       >
@@ -376,12 +469,15 @@ export default function App() {
             </div>
           )}
           darkMode={darkMode}
+          pointerMode={pointerMode}
+          onPointerModeChange={setPointerMode}
         />
         {codePanelOpen && (
           <Suspense fallback={<aside className="teachit-code-panel teachit-code-loading">Loading code workspace…</aside>}>
             <CodeWorkspace width={codePanelWidth} onWidthChange={setCodePanelWidth} onClose={() => setCodePanelOpen(false)} darkMode={darkMode} />
           </Suspense>
         )}
+        <TemporaryInkOverlay enabled={pointerMode} containerRef={layoutRef} />
       </div>
       {cameraStream && <CameraPreview stream={cameraStream} />}
       {recordingNotice && <div className="teachit-recording-notice" role="status" aria-live="polite">{recordingNotice}</div>}

@@ -32,8 +32,8 @@
     "vite": "^6.2.0"
   },
   "build": {
-    "appId": "com.teachit.whiteboard",
-    "productName": "TeachIt",
+    "appId": "com.zenvas.whiteboard",
+    "productName": "Zenvas",
     "directories": {
       "output": "release"
     },
@@ -43,12 +43,13 @@
       "package.json"
     ],
     "mac": {
+      "icon": "assets/zenvas-icon.icns",
       "electronLanguages": [
         "en-US"
       ],
       "extendInfo": {
-        "NSCameraUsageDescription": "TeachIt uses your camera to show an optional floating presenter view on the whiteboard recording.",
-        "NSMicrophoneUsageDescription": "TeachIt uses your microphone to include your voice in whiteboard recordings."
+        "NSCameraUsageDescription": "Zenvas uses your camera to show an optional floating presenter view on the whiteboard recording.",
+        "NSMicrophoneUsageDescription": "Zenvas uses your microphone to include your voice in whiteboard recordings."
       },
       "target": [
         "dir",

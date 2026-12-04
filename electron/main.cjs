@@ -8,6 +8,8 @@ const { createWriteStream } = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+app.setName("Zenvas");
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 
