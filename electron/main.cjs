@@ -572,6 +572,9 @@ async function createWindow() {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
+  if (process.platform === "darwin") {
+    app.dock?.setIcon(path.join(__dirname, "zenvas-icon.png"));
+  }
   app.setAsDefaultProtocolClient("teachit");
   return createWindow();
 });
