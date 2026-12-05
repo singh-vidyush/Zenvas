@@ -1,5 +1,5 @@
 {
-  "name": "teachit",
+  "name": "zenvas",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -59,7 +59,7 @@
     },
     "protocols": [
       {
-        "name": "TeachIt saved canvas view",
+        "name": "Zenvas saved canvas view",
         "schemes": ["teachit"]
       }
     ]

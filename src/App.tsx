@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { TeachItCanvas } from "./TeachItCanvas";
+import { ZenvasCanvas } from "./ZenvasCanvas";
 
 const CodeWorkspace = lazy(() => import("./CodeWorkspace").then(({ CodeWorkspace: workspace }) => ({ default: workspace })));
 
@@ -21,23 +21,33 @@ type InkStroke = { id: number; pointerId: number; points: InkPoint[]; fading: bo
 function TemporaryInkOverlay({ enabled, containerRef }: { enabled: boolean; containerRef: RefObject<HTMLDivElement | null> }) {
   const [strokes, setStrokes] = useState<InkStroke[]>([]);
   const activeStroke = useRef<InkStroke | null>(null);
-  const timers = useRef<number[]>([]);
+  const timers = useRef<Set<number>>(new Set());
   const overlayRef = useRef<SVGSVGElement>(null);
 
-  useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), []);
+  useEffect(() => () => {
+    timers.current.forEach((timer) => window.clearTimeout(timer));
+    timers.current.clear();
+  }, []);
 
-  const finalizeActiveStroke = (point?: InkPoint) => {
+  const schedule = (callback: () => void, delay: number) => {
+    const timer = window.setTimeout(() => {
+      timers.current.delete(timer);
+      callback();
+    }, delay);
+    timers.current.add(timer);
+  };
+
+  const finalizeActiveStroke = (point?: InkPoint, animate = true) => {
     const active = activeStroke.current;
     if (!active) return;
-    const finalStroke = { ...active, points: point ? [...active.points, point] : active.points };
     activeStroke.current = null;
+    if (!animate) return;
+    const finalStroke = { ...active, points: point ? [...active.points, point] : active.points };
     setStrokes((current) => current.map((stroke) => stroke.id === active.id ? finalStroke : stroke));
-    const fadeTimer = window.setTimeout(() => {
+    schedule(() => {
       setStrokes((current) => current.map((stroke) => stroke.id === finalStroke.id ? { ...stroke, fading: true } : stroke));
-      const removeTimer = window.setTimeout(() => setStrokes((current) => current.filter((stroke) => stroke.id !== finalStroke.id)), 250);
-      timers.current.push(removeTimer);
+      schedule(() => setStrokes((current) => current.filter((stroke) => stroke.id !== finalStroke.id)), 250);
     }, 750);
-    timers.current.push(fadeTimer);
   };
 
   useEffect(() => {
@@ -83,7 +93,7 @@ function TemporaryInkOverlay({ enabled, containerRef }: { enabled: boolean; cont
       document.removeEventListener("pointerup", finishStroke, true);
       document.removeEventListener("pointercancel", finishStroke, true);
       window.removeEventListener("blur", onWindowBlur, true);
-      finalizeActiveStroke();
+      finalizeActiveStroke(undefined, false);
     };
   }, [enabled, containerRef]);
 
@@ -131,7 +141,7 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
     video.addEventListener("loadeddata", onReady);
     stream.getVideoTracks().forEach((track) => track.addEventListener("ended", onEnded));
     void video.play().catch((error: unknown) => {
-      console.error("Could not play the TeachIt camera preview.", error);
+      console.error("Could not play the Zenvas camera preview.", error);
     });
     return () => {
       video.removeEventListener("playing", onReady);
@@ -225,18 +235,18 @@ function formatRecorderError(error: unknown, purpose: "camera" | "recording" = "
   const name = error instanceof Error ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
     return purpose === "camera"
-      ? "Camera access is blocked. Allow TeachIt in System Settings → Privacy & Security → Camera, then restart TeachIt."
-      : "Recording permission was denied. Allow TeachIt to use Screen Recording and Microphone in macOS Privacy & Security settings.";
+      ? "Camera access is blocked. Allow Zenvas in System Settings → Privacy & Security → Camera, then restart Zenvas."
+      : "Recording permission was denied. Allow Zenvas to use Screen Recording and Microphone in macOS Privacy & Security settings.";
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-    return purpose === "camera" ? "TeachIt couldn't find a camera. Check that a camera is connected." : "TeachIt couldn't find a microphone or camera device.";
+    return purpose === "camera" ? "Zenvas couldn't find a camera. Check that a camera is connected." : "Zenvas couldn't find a microphone or camera device.";
   }
   if (name === "NotReadableError" || name === "TrackStartError") {
     return purpose === "camera"
       ? "The camera couldn't start. Close other apps using the camera, then try again."
       : "A camera or microphone is busy. Close other apps using it and try again.";
   }
-  return error instanceof Error ? error.message : "TeachIt couldn't start the recording.";
+  return error instanceof Error ? error.message : "Zenvas couldn't start the recording.";
 }
 
 export default function App() {
@@ -277,7 +287,7 @@ export default function App() {
       return;
     }
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable in this TeachIt session. Restart the Mac app and try again.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable in this Zenvas session. Restart the Mac app and try again.");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
@@ -304,9 +314,9 @@ export default function App() {
       const filename = result?.filePath?.split(/[\\/]/).pop();
       setRecordingNotice(filename ? `Recording saved: ${filename}` : "Recording saved.");
     } catch (error) {
-      console.error("Could not finish the TeachIt recording.", error);
+      console.error("Could not finish the Zenvas recording.", error);
       await desktop?.cancelRecording().catch(() => undefined);
-      setRecordingNotice("TeachIt couldn't save the recording. Check available disk space and try again.");
+      setRecordingNotice("Zenvas couldn't save the recording. Check available disk space and try again.");
     } finally {
       recordingTracksRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
       recordingTracksRef.current = [];
@@ -327,7 +337,7 @@ export default function App() {
   const startRecording = async () => {
     const desktop = getDesktopBridge();
     if (!desktop) {
-      setRecordingNotice("Screen recording is available in the TeachIt Mac app.");
+      setRecordingNotice("Screen recording is available in the Zenvas Mac app.");
       return;
     }
     setRecordingNotice("");
@@ -360,7 +370,7 @@ export default function App() {
         "video/mp4",
       ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
       if (!mimeType) {
-        throw new Error("MP4 recording isn't supported by this TeachIt build. No recording file was created.");
+        throw new Error("MP4 recording isn't supported by this Zenvas build. No recording file was created.");
       }
 
       const destination = await desktop.startRecording(mimeType);
@@ -391,13 +401,13 @@ export default function App() {
           await desktop.writeRecordingChunk(await event.data.arrayBuffer());
         });
         void recordingWriteRef.current.catch((error) => {
-          console.error("Could not write the TeachIt recording chunk.", error);
-          setRecordingNotice("Recording stopped because TeachIt couldn't write to the selected file.");
+          console.error("Could not write the Zenvas recording chunk.", error);
+          setRecordingNotice("Recording stopped because Zenvas couldn't write to the selected file.");
           if (recorder.state !== "inactive") recorder.stop();
         });
       };
       recorder.onerror = () => {
-        setRecordingNotice("TeachIt encountered an error while recording.");
+        setRecordingNotice("Zenvas encountered an error while recording.");
         if (recorder.state !== "inactive") recorder.stop();
       };
       recorder.onstop = () => { void finishRecording(); };
@@ -434,7 +444,7 @@ export default function App() {
           type="button"
           disabled={recordingState === "starting"}
           onClick={() => void startRecording()}
-          title="Record the TeachIt window and microphone to an MP4 file"
+          title="Record the Zenvas window and microphone to an MP4 file"
         >
           {recordingState === "starting" ? "Starting…" : "Record"}
         </button>
@@ -449,7 +459,7 @@ export default function App() {
         className={`teachit-native-layout${codePanelOpen ? " has-code-panel" : ""}`}
         style={{ "--teachit-code-width": `${codePanelWidth}px` } as CSSProperties}
       >
-        <TeachItCanvas
+        <ZenvasCanvas
           actions={(
             <div className="teachit-toolbar-actions">
               <button

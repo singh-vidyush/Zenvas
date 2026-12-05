@@ -17,6 +17,7 @@ type FormElement = ElementBase & { type: "form"; x: number; y: number; width: nu
 type EmbedElement = ElementBase & { type: "embed"; x: number; y: number; width: number; height: number; url: string; title: string };
 type CanvasElement = PathElement | ShapeElement | TextElement | StickyElement | ImageElement | MediaElement | TableElement | FormElement | EmbedElement;
 type LibraryItem = { id: string; name: string; elements: CanvasElement[] };
+type PdfExportBridge = { exportPagePdf: (html: string, suggestedName: string, landscape: boolean) => Promise<boolean> };
 type Camera = { x: number; y: number; zoom: number; rotation?: number };
 type BoardPage = { id: string; name: string; elements: CanvasElement[]; camera: Camera };
 type BoardDocument = { id: string; name: string; pages: BoardPage[]; activePageId: string; libraries: LibraryItem[] };
@@ -49,7 +50,18 @@ const RESIZE_HANDLES: { id: ResizeHandle; x: number; y: number; cursor: string }
 const DATABASE = "teachit-native-canvas";
 const STORE = "documents";
 const DOCUMENT_KEY = "main";
-const COLORS = ["#252525", "#6f59d9", "#2387a5", "#d65050", "#2b9666"];
+const COLORS = [
+  { color: "#252525", label: "Charcoal" },
+  { color: "#6f59d9", label: "Violet" },
+  { color: "#2387a5", label: "Teal" },
+  { color: "#d65050", label: "Red" },
+  { color: "#2b9666", label: "Green" },
+  { color: "#ff7a00", label: "Bright orange" },
+  { color: "#ffd60a", label: "Bright yellow" },
+  { color: "#ff3d9a", label: "Bright pink" },
+  { color: "#00d9ff", label: "Electric cyan" },
+  { color: "#b7ff00", label: "Lime" },
+];
 const FILLS = ["transparent", "#fff1b8", "#d8f5e7", "#e7e0ff", "#ffe0e0"];
 const STROKE_WIDTHS = [2, 3.5, 5.5];
 const HANDWRITTEN_FONT = '"Chalkboard SE", "Comic Sans MS", cursive';
@@ -77,15 +89,26 @@ let databasePromise: Promise<IDBDatabase> | undefined;
 
 function openDatabase() {
   if (databasePromise) return databasePromise;
-  databasePromise = new Promise((resolve, reject) => {
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 2);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => {
+        request.result.close();
+        if (databasePromise === opening) databasePromise = undefined;
+      };
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
   });
-  return databasePromise;
+  databasePromise = opening;
+  void opening.catch(() => {
+    // Let a later save retry after a transient IndexedDB startup failure.
+    if (databasePromise === opening) databasePromise = undefined;
+  });
+  return opening;
 }
 
 async function loadDocument(): Promise<BoardDocument | ( { elements: CanvasElement[]; camera: Camera; libraries?: LibraryItem[] } ) | undefined> {
@@ -300,6 +323,14 @@ function combinedBounds(elements: CanvasElement[]) {
   const right = Math.max(...boxes.map((box) => box.x + box.width));
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function getPdfBridge() {
+  return (window as Window & { teachItDesktop?: PdfExportBridge }).teachItDesktop;
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function translate(element: CanvasElement, dx: number, dy: number): CanvasElement {
@@ -597,7 +628,7 @@ function ToolbarButton({ active, disabled, label, shortcut, onClick, children }:
   );
 }
 
-export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointerModeChange }: { actions: React.ReactNode; darkMode?: boolean; pointerMode: boolean; onPointerModeChange: (enabled: boolean) => void }) {
+export function ZenvasCanvas({ actions, darkMode = false, pointerMode, onPointerModeChange }: { actions: React.ReactNode; darkMode?: boolean; pointerMode: boolean; onPointerModeChange: (enabled: boolean) => void }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const elementsRef = useRef<CanvasElement[]>([]);
   const undoRef = useRef<CanvasElement[][]>([]);
@@ -616,7 +647,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
   const [minimapOpen, setMinimapOpen] = useState(true);
   const [tool, setTool] = useState<Tool>("select");
   const [keepToolActive, setKeepToolActive] = useState(false);
-  const [stroke, setStroke] = useState(COLORS[0]);
+  const [stroke, setStroke] = useState(COLORS[0].color);
   const [strokeWidth, setStrokeWidth] = useState(STROKE_WIDTHS[0]);
   const [fill, setFill] = useState(FILLS[0]);
   const [penStyle, setPenStyle] = useState<PenStyle>("pen");
@@ -637,6 +668,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
   const textValueRef = useRef("");
   const [spaceDown, setSpaceDown] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const [rulerVisible, setRulerVisible] = useState(false);
   const [smartConnector, setSmartConnector] = useState(false);
@@ -667,7 +699,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
       setCamera(activePage.camera);
       setLoaded(true);
     }).catch((error) => {
-      console.error("Could not load the TeachIt canvas.", error);
+      console.error("Could not load the Zenvas canvas.", error);
       if (active) setLoaded(true);
     });
     return () => { active = false; };
@@ -682,7 +714,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
         setSaveNotice("Saved on this Mac");
         window.setTimeout(() => setSaveNotice(""), 1800);
       }).catch((error) => {
-        console.error("Could not save the TeachIt canvas.", error);
+        console.error("Could not save the Zenvas canvas.", error);
         setSaveNotice("Couldn't save canvas");
       });
     }, 450);
@@ -1441,6 +1473,79 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
     setCamera((current) => ({ ...current, x: canvas.width / 2 - worldX * current.zoom, y: canvas.height / 2 - worldY * current.zoom }));
   };
 
+  const exportPagePdf = async () => {
+    const sourceSvg = svgRef.current;
+    const bridge = getPdfBridge();
+    if (!sourceSvg || !bridge || exportingPdf) return;
+    setExportingPdf(true);
+    setSaveNotice("Preparing PDF…");
+    try {
+      const pageBounds = combinedBounds(elements) ?? { x: -450, y: -300, width: 900, height: 600 };
+      const padding = 36;
+      const x = pageBounds.x - padding;
+      const y = pageBounds.y - padding;
+      const width = Math.max(1, pageBounds.width + padding * 2);
+      const height = Math.max(1, pageBounds.height + padding * 2);
+      const exportSvg = sourceSvg.cloneNode(true) as SVGSVGElement;
+      exportSvg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      exportSvg.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+      exportSvg.setAttribute("width", `${width}`);
+      exportSvg.setAttribute("height", `${height}`);
+      exportSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      exportSvg.removeAttribute("aria-label");
+      exportSvg.querySelector(".native-canvas-hit-area")?.remove();
+      exportSvg.querySelector(".native-selection-box")?.remove();
+      exportSvg.querySelector(".native-lasso-preview")?.remove();
+      const contentGroup = Array.from(exportSvg.children).find((child) => child.tagName.toLowerCase() === "g");
+      contentGroup?.removeAttribute("transform");
+
+      const originalControls = sourceSvg.querySelectorAll("input, textarea");
+      const clonedControls = exportSvg.querySelectorAll("input, textarea");
+      clonedControls.forEach((control, index) => {
+        const original = originalControls[index];
+        if (control instanceof HTMLInputElement && original instanceof HTMLInputElement) {
+          if (original.type === "checkbox") {
+            if (original.checked) control.setAttribute("checked", "");
+            else control.removeAttribute("checked");
+          } else {
+            control.setAttribute("value", original.value);
+          }
+        } else if (control instanceof HTMLTextAreaElement && original instanceof HTMLTextAreaElement) {
+          control.textContent = original.value;
+        }
+      });
+      exportSvg.querySelectorAll("iframe").forEach((frame) => {
+        const note = document.createElement("div");
+        note.className = "canvas-export-embed-note";
+        note.textContent = `Embedded page: ${frame.getAttribute("src") ?? ""}`;
+        frame.replaceWith(note);
+      });
+      exportSvg.querySelectorAll("video, audio").forEach((media) => {
+        const elementId = media.closest("[data-canvas-id]")?.getAttribute("data-canvas-id");
+        const element = elements.find((candidate) => candidate.id === elementId);
+        const note = document.createElement("div");
+        note.className = "canvas-export-media-note";
+        note.textContent = element?.type === "media" ? `${element.mediaKind === "audio" ? "Audio" : "Video"}: ${element.name}` : "Media attachment";
+        media.replaceWith(note);
+      });
+      const svgMarkup = exportSvg.outerHTML.replace(/#f2f0eb/gi, "#252525");
+      const styleText = Array.from(document.styleSheets).flatMap((sheet) => {
+        try { return Array.from(sheet.cssRules, (rule) => rule.cssText); }
+        catch { return []; }
+      }).join("\n");
+      const landscape = width >= height;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(boardName)}</title><style>${styleText}\n@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:10mm}html,body{margin:0;width:100%;height:100%;font-family:Arial,sans-serif;color:#252525}body{display:flex;flex-direction:column;overflow:hidden}.pdf-title{margin:0 0 5mm;font-size:14pt;font-weight:600}.pdf-art{position:relative;display:flex;flex:1;min-height:0;align-items:center;justify-content:center}#page-art{position:relative!important;inset:auto!important;display:block!important;width:100%!important;height:100%!important;max-width:100%;max-height:100%;overflow:visible}.canvas-export-embed-note,.canvas-export-media-note{box-sizing:border-box;width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:8px;border:1px solid #b8b4c1;border-radius:6px;background:#f4f2f8;color:#393641;font:12px Arial,sans-serif;overflow-wrap:anywhere}</style></head><body><h1 class="pdf-title">${escapeHtml(boardName)}</h1><div class="pdf-art">${svgMarkup.replace("<svg ", '<svg id="page-art" ')}</div></body></html>`;
+      const saved = await bridge.exportPagePdf(html, boardName, landscape);
+      setSaveNotice(saved ? "PDF saved" : "PDF export cancelled");
+    } catch (error) {
+      console.error("Could not export the whiteboard page as PDF.", error);
+      setSaveNotice(error instanceof Error ? error.message : "Couldn't save PDF");
+    } finally {
+      setExportingPdf(false);
+      window.setTimeout(() => setSaveNotice(""), 2600);
+    }
+  };
+
   return (
     <main className="native-whiteboard">
       <header className="native-header">
@@ -1460,7 +1565,9 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
           <ToolbarButton disabled={selectedIds.length < 2} label="Group selected elements" shortcut="⌘G" onClick={groupSelected}>⧉</ToolbarButton>
           <ToolbarButton disabled={!elements.some((element) => selectedIds.includes(element.id) && element.groupId)} label="Ungroup selected elements" shortcut="⌘⇧G" onClick={ungroupSelected}>⊞</ToolbarButton>
         </div>
-        <div className="native-actions">{actions}</div>
+        <div className="native-actions">
+          {actions}
+        </div>
       </header>
       <div
         className={`native-canvas-shell ${cursorClass}`}
@@ -1480,6 +1587,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
           </button>)}
         </aside>}
         <button type="button" className="native-navigation-toggle" onClick={() => setNavigationOpen((open) => !open)} aria-expanded={navigationOpen}>Jump to object</button>
+        <div className="native-feature-dock">
         <button
           type="button"
           className={`native-properties-toggle${propertiesOpen ? " is-active" : ""}`}
@@ -1495,13 +1603,13 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
           <div className="native-property-group" role="group" aria-label="Stroke color">
             <span>Stroke</span>
             <div className="native-property-options">
-              {COLORS.map((color) => (
+              {COLORS.map(({ color, label }) => (
                 <button
                   key={color}
                   type="button"
                   className={`native-color${stroke === color ? " is-active" : ""}`}
                   style={{ backgroundColor: color }}
-                  aria-label={`Use ${color} stroke`}
+                  aria-label={`Use ${label} stroke`}
                   aria-pressed={stroke === color}
                   onClick={() => chooseStroke(color)}
                 />
@@ -1602,8 +1710,11 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
           <button type="button" title="Smart connector · snap arrow ends to objects" aria-label="Smart connectors" aria-pressed={smartConnector} className={`native-feature-button${smartConnector ? " is-active" : ""}`} onClick={() => { setSmartConnector((active) => !active); setTool("arrow"); onPointerModeChange(false); }}><span>↗</span></button>
           <button type="button" title="Arrange selected objects" aria-label="Automatic layout" className="native-feature-button" onClick={arrangeCanvas}><span>☷</span></button>
           <button type="button" title="Check diagram for overlapping objects" aria-label="Validate diagram" className="native-feature-button" onClick={validateDiagram}><span>✓</span></button>
+          <span className="native-feature-separator" />
+          <button type="button" title="Save the current whiteboard page as a PDF" aria-label="Save current page as PDF" className="native-feature-button native-feature-button--pdf" onClick={() => void exportPagePdf()} disabled={exportingPdf}><span>{exportingPdf ? "…" : "PDF"}</span></button>
           <input ref={imageInputRef} className="native-file-input" type="file" accept="image/*,audio/*,video/*" aria-label="Choose image or media" onChange={(event) => { addMediaFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
         </aside>
+        </div>
         {rulerVisible && <div className="native-rulers" aria-label="Canvas rulers">
           <div className="native-ruler-horizontal"><span>0</span><span>100</span><span>200</span><span>300</span><span>400</span><span>500</span></div>
           <div className="native-ruler-vertical"><span>0</span><span>100</span><span>200</span><span>300</span><span>400</span></div>
@@ -1611,7 +1722,7 @@ export function TeachItCanvas({ actions, darkMode = false, pointerMode, onPointe
         <svg
           ref={svgRef}
           className="native-canvas"
-          aria-label="TeachIt drawing canvas"
+          aria-label="Zenvas drawing canvas"
         >
           <rect
             className="native-canvas-hit-area"

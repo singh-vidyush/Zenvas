@@ -265,6 +265,8 @@ export function CodeWorkspace({
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved">("saved");
   const saveTimer = useRef<number | null>(null);
   const pendingSave = useRef<{ path: string; content: string } | null>(null);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveSequence = useRef(0);
   const resizing = useRef<{ startX: number; startWidth: number } | null>(null);
   const treeResizing = useRef<{ startX: number; startWidth: number } | null>(null);
   const newFileInput = useRef<HTMLInputElement>(null);
@@ -322,7 +324,7 @@ export function CodeWorkspace({
 
   useEffect(() => {
     if (!bridge) {
-      setMessage("File access is available in the TeachIt Mac app.");
+      setMessage("File access is available in the Zenvas Mac app.");
       return;
     }
     void bridge.getCurrentWorkspace().then((snapshot) => {
@@ -338,16 +340,25 @@ export function CodeWorkspace({
     };
   }, [bridge, openSnapshot]);
 
-  const saveFile = useCallback(async (filePath: string, content: string) => {
-    if (!bridge) return;
+  const saveFile = useCallback(async (filePath: string, content: string): Promise<boolean> => {
+    if (!bridge) return false;
+    const sequence = ++saveSequence.current;
     setSaveState("saving");
     try {
-      await bridge.writeWorkspaceFile(filePath, content);
-      setSaveState("saved");
-      setMessage("");
+      const write = saveQueue.current.catch(() => undefined).then(() => bridge.writeWorkspaceFile(filePath, content));
+      saveQueue.current = write;
+      await write;
+      if (sequence === saveSequence.current) {
+        setSaveState("saved");
+        setMessage("");
+      }
+      return true;
     } catch (error) {
-      setSaveState("unsaved");
-      setMessage(error instanceof Error ? error.message : "Could not save that file.");
+      if (sequence === saveSequence.current) {
+        setSaveState("unsaved");
+        setMessage(error instanceof Error ? error.message : "Could not save that file.");
+      }
+      return false;
     }
   }, [bridge]);
 
@@ -355,24 +366,32 @@ export function CodeWorkspace({
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const pending = pendingSave.current;
-    pendingSave.current = null;
-    if (pending) await saveFile(pending.path, pending.content);
+    if (!pending) return true;
+    const saved = await saveFile(pending.path, pending.content);
+    if (saved && pendingSave.current === pending) pendingSave.current = null;
+    return saved;
   };
 
   const onEditorChange = (filePath: string, content: string) => {
+    // Invalidate older save completions so they cannot mark newer edits as saved.
+    saveSequence.current += 1;
     updateContents({ ...fileContentsRef.current, [filePath]: content });
     setSaveState("unsaved");
     pendingSave.current = { path: filePath, content };
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      pendingSave.current = null;
-      void saveFile(filePath, content);
+      saveTimer.current = null;
+      const pending = pendingSave.current;
+      if (!pending || pending.path !== filePath || pending.content !== content) return;
+      void saveFile(filePath, content).then((saved) => {
+        if (saved && pendingSave.current === pending) pendingSave.current = null;
+      });
     }, 700);
   };
 
   const selectFolder = async () => {
     if (!bridge) return;
-    await flushPendingSave();
+    if (!(await flushPendingSave())) return;
     setMessage("");
     try {
       const snapshot = await bridge.selectWorkspaceFolder();
@@ -384,7 +403,7 @@ export function CodeWorkspace({
 
   const closeFolder = async () => {
     if (!bridge) return;
-    await flushPendingSave();
+    if (!(await flushPendingSave())) return;
     await bridge.closeWorkspaceFolder();
     setWorkspace(null);
     setCollapsedFolders(new Set());
@@ -497,11 +516,11 @@ export function CodeWorkspace({
     setOutputMode("run");
     setIsRunning(true);
     try {
-      await flushPendingSave();
+      if (!(await flushPendingSave())) return;
       const result = await bridge.runWorkspaceFile(activeFile);
       setRunResult(result);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "TeachIt could not run this file.");
+      setMessage(error instanceof Error ? error.message : "Zenvas could not run this file.");
     } finally {
       setIsRunning(false);
     }

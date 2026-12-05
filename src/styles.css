@@ -555,7 +555,7 @@ html[data-theme="dark"] body { background: #17181d; }
   min-width: 162px;
   align-items: center;
   gap: 10px;
-  color: #1b2238;
+  color: #14213d;
   font-family: Outfit, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 18px;
   font-weight: 600;
@@ -699,7 +699,8 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-toolbar {
   min-width: 0;
   max-width: 100%;
-  flex: 1 1 auto;
+  /* Give the scrollable tool strip only the space left by the header actions. */
+  flex: 1 1 0;
   overflow-x: auto;
   padding: 5px;
   border: 1px solid #eeeae2;
@@ -775,7 +776,10 @@ html[data-theme="dark"] body { background: #17181d; }
 }
 
 .native-actions .teachit-toolbar-actions {
+  min-width: 0;
+  flex-wrap: wrap;
   gap: 6px;
+  justify-content: flex-end;
 }
 
 .native-canvas-shell {
@@ -804,24 +808,35 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-canvas-shell.cursor-erase .native-canvas { cursor: cell; }
 
 .native-feature-rail {
-  position: absolute;
-  z-index: 5;
-  top: 50%;
-  left: 14px;
+  position: relative;
   display: flex;
   width: 44px;
-  max-height: calc(100% - 112px);
+  min-height: 0;
+  flex: 1 1 auto;
   box-sizing: border-box;
   flex-direction: column;
   align-items: center;
   gap: 3px;
+  overflow-x: hidden;
   overflow-y: auto;
-  transform: translateY(-50%);
   border: 1px solid #e9e5dc;
   border-radius: 13px;
   padding: 7px 4px;
   background: rgb(255 255 255 / 96%);
   box-shadow: 0 5px 18px rgb(40 34 25 / 12%);
+}
+.native-feature-dock {
+  position: absolute;
+  z-index: 6;
+  top: 62px;
+  bottom: 72px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow: visible;
+  padding: 2px;
 }
 .native-feature-rail-label { padding: 2px 0 5px; color: #9a948c; font-size: 8px; font-weight: 750; letter-spacing: .08em; }
 .native-feature-button {
@@ -839,6 +854,7 @@ html[data-theme="dark"] body { background: #17181d; }
 }
 .native-feature-button:hover { background: #f2effb; color: #604cc5; }
 .native-feature-button.is-active { background: #ebe7fb; color: #5f49c1; }
+.native-feature-button--pdf { font: 700 9px/1 system-ui, sans-serif; letter-spacing: .01em; }
 .native-feature-separator { width: 24px; height: 1px; flex: 0 0 1px; margin: 3px 0; background: #e8e4dc; }
 .native-file-input { display: none; }
 .native-rulers { position: absolute; z-index: 2; inset: 0; pointer-events: none; color: #8e877b; font-size: 9px; }
@@ -882,10 +898,8 @@ html[data-theme="dark"] body { background: #17181d; }
 .whiteboard.is-dark .canvas-embed-card { border-color: #4a4b55; background: #282930; color: #e7e5ed; }
 
 .native-properties-toggle {
-  position: absolute;
+  position: relative;
   z-index: 3;
-  top: 18px;
-  left: 18px;
   display: grid;
   width: 38px;
   height: 38px;
@@ -905,8 +919,9 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-properties-menu {
   position: absolute;
   z-index: 4;
-  top: 64px;
-  left: 18px;
+  top: 0;
+  right: 54px;
+  left: auto;
 }
 
 .native-palette {
@@ -933,6 +948,7 @@ html[data-theme="dark"] body { background: #17181d; }
 
 .native-property-options {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1035,7 +1051,7 @@ html[data-theme="dark"] body { background: #17181d; }
   padding: 6px 8px;
   background: #fffefa;
   color: #252525;
-  font: 24px/1.2 "TeachIt Handwritten", "Chalkboard SE", "Comic Sans MS", cursive;
+  font: 24px/1.2 "Zenvas Handwritten", "Chalkboard SE", "Comic Sans MS", cursive;
 }
 
 .native-zoom-controls {
@@ -1069,8 +1085,8 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-minimap {
   position: absolute;
   z-index: 2;
-  right: 18px;
-  bottom: 56px;
+  left: 18px;
+  bottom: 70px;
   width: 180px;
   border: 1px solid #e3ded5;
   border-radius: 9px;
@@ -1082,7 +1098,7 @@ html[data-theme="dark"] body { background: #17181d; }
 .native-minimap header button { width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: 17px; cursor: pointer; }
 .native-minimap header button:hover { background: #eeeaff; }
 .native-minimap > svg { display: block; width: 100%; height: 112px; border-radius: 5px; cursor: crosshair; touch-action: none; }
-.native-minimap-toggle { position: absolute; z-index: 2; right: 18px; bottom: 56px; border: 1px solid #e3ded5; border-radius: 8px; padding: 8px 10px; background: #fffefa; color: #49454e; font: inherit; font-size: 11px; cursor: pointer; }
+.native-minimap-toggle { position: absolute; z-index: 2; left: 18px; bottom: 70px; border: 1px solid #e3ded5; border-radius: 8px; padding: 8px 10px; background: #fffefa; color: #49454e; font: inherit; font-size: 11px; cursor: pointer; }
 
 .native-save-status {
   position: absolute;
@@ -1126,7 +1142,7 @@ html[data-theme="dark"] body { background: #17181d; }
 .teachit-document-status { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; color: #777986; font-size: 13px; text-align: center; pointer-events: none; }
 .teachit-document-status.is-error { color: #a33b48; }
 
-/* The dark theme applies to TeachIt's controls and surrounding workspace. */
+/* The dark theme applies to Zenvas controls and surrounding workspace. */
 .whiteboard.is-dark .native-whiteboard { background: #17181d; color: #ecebf1; }
 .whiteboard.is-dark .native-header { border-color: #34353e; background: rgb(31 32 39 / 96%); }
 .whiteboard.is-dark .native-board-name { color: #ecebf1; }
@@ -1237,15 +1253,19 @@ html[data-theme="dark"] body { background: #17181d; }
 @container teachit-canvas (max-width: 880px) {
   .native-header { min-height: auto; flex-wrap: wrap; gap: 7px; padding: 8px 10px; }
   .native-brand { min-width: 110px; }
-  .native-toolbar { order: 3; flex: 1 0 100%; width: 100%; justify-content: flex-start; }
-  .native-actions { margin-left: auto; }
+  .native-board-name { flex: 0 1 150px; }
+  .native-actions { order: 3; min-width: 0; max-width: 100%; margin-left: auto; }
   .native-actions .teachit-toolbar-actions { flex-wrap: wrap; justify-content: flex-end; }
+  /* Keep the drawing tools on their own row when the whiteboard is beside Code. */
+  .native-toolbar { order: 4; box-sizing: border-box; flex: 1 0 100%; width: 100%; justify-content: flex-start; }
 }
 
 @container teachit-canvas (max-width: 540px) {
   .native-header { gap: 6px; padding: 7px; }
   .native-brand { min-width: 34px; flex: 0 0 auto; }
   .native-brand > span:last-child { display: none; }
+  .native-board-name { flex: 1 1 130px; }
+  .native-actions { flex: 1 0 100%; justify-content: flex-end; margin-left: 0; }
   .native-toolbar { max-height: 40px; overflow-x: auto; justify-content: flex-start; }
   .native-tool { width: 30px; flex: 0 0 30px; }
   .native-actions .teachit-toolbar-actions { gap: 3px; }

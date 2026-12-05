@@ -1,10 +1,10 @@
 <div align="center">
   <img src="public/zenvas-mark.svg" alt="Zenvas logo" width="112" height="112">
-  <h1>Zenvas</h1>
+  <h1>zenvas</h1>
   <p><strong>Think visually. Work offline.</strong><br>An offline whiteboard for teaching, sketching, and organizing ideas.</p>
 
   <p>
-    <a href="https://github.com/singh-vidyush/teachit/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
+    <a href="https://github.com/singh-vidyush/Zenvas/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
     <img alt="macOS supported" src="https://img.shields.io/badge/macOS-Apple%20Silicon-45d6b5?style=for-the-badge&labelColor=171923">
     <img alt="Open source" src="https://img.shields.io/badge/Open%20source-Contributions%20welcome-ff9d72?style=for-the-badge&labelColor=171923">
   </p>
@@ -30,15 +30,15 @@ Zenvas also includes a lightweight code workspace with a file browser, editor, a
 
 **macOS is supported today**, with an Apple Silicon build. The current app is not code-signed or notarized, so macOS may ask you to confirm before opening it.
 
-**Windows is not packaged or verified yet.** Windows packaging, media capture, and file-opening support are tracked in the [Windows support issues](https://github.com/singh-vidyush/teachit/issues).
+**Windows is not packaged or verified yet.** Windows packaging, media capture, and file-opening support are tracked in the [Windows support issues](https://github.com/singh-vidyush/Zenvas/issues).
 
 ## Get started
 
 You’ll need a recent version of Node.js and npm.
 
 ```sh
-git clone https://github.com/singh-vidyush/teachit.git
-cd teachit
+git clone https://github.com/singh-vidyush/Zenvas.git
+cd Zenvas
 npm ci
 npm run dev
 ```
@@ -59,11 +59,11 @@ Builds are written to `release/`. The current build script targets the Mac archi
 
 ## Recording and privacy
 
-TeachIt captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled, and macOS requests screen recording, camera, and microphone access when needed.
+Zenvas captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled, and macOS requests screen recording, camera, and microphone access when needed.
 
 ## Contributing
 
-TeachIt is free and open source, and contributions are welcome. Bug reports, feature ideas, documentation updates, and pull requests all help. Please open an [issue](https://github.com/singh-vidyush/teachit/issues) before larger changes so we can align on the approach.
+Zenvas is free and open source, and contributions are welcome. Bug reports, feature ideas, documentation updates, and pull requests all help. Please open an [issue](https://github.com/singh-vidyush/Zenvas/issues) before larger changes so we can align on the approach.
 
 1. Fork the repository and create a branch.
 2. Install dependencies with `npm ci`.
@@ -72,4 +72,4 @@ TeachIt is free and open source, and contributions are welcome. Bug reports, fea
 
 ## License
 
-TeachIt is released under the [MIT License](LICENSE).
+Zenvas is released under the [MIT License](LICENSE).

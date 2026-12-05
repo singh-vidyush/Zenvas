@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-labelledby="title">
-  <title id="title">Zenvas logo</title>
-  <rect width="120" height="120" rx="28" fill="#1B2238"/>
-  <circle cx="60" cy="60" r="34" stroke="#F4EFE6" stroke-width="9" stroke-linecap="round" stroke-dasharray="180 33.6" transform="rotate(-16.5 60 60)"/>
-  <circle cx="60" cy="60" r="28" stroke="#F4EFE6" stroke-opacity=".35" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="90 86" transform="rotate(40 60 60)"/>
-  <circle cx="84" cy="36" r="5.5" fill="#E0603A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">Zenvas stacked stone logo</title>
+  <rect width="120" height="120" rx="28" fill="#0E1020"/>
+  <rect x="16" y="80" width="88" height="26" rx="13" fill="#F2F0EB" transform="rotate(-3 60 93)"/>
+  <rect x="26" y="53" width="64" height="23" rx="11.5" fill="#FF6B57" transform="rotate(4 58 64)"/>
+  <rect x="42" y="28" width="38" height="21" rx="10.5" fill="#FFC857" transform="rotate(-7 61 38)"/>
+  <rect x="30" y="112" width="60" height="3" rx="1.5" fill="#F2F0EB" fill-opacity=".55"/>
 </svg>

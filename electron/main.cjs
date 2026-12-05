@@ -13,7 +13,7 @@ app.setName("Zenvas");
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 
-// Move existing local app data into TeachIt's own app-data directory.
+// Keep the existing app-data folder name so users retain their saved canvases.
 const appDataRoot = app.getPath("appData");
 const legacyDataPath = path.join(appDataRoot, "excalidraw-whiteboard");
 const teachItDataPath = path.join(appDataRoot, "TeachIt");
@@ -47,6 +47,7 @@ const MAX_DOCUMENT_PREVIEW_BYTES = 50 * 1024 * 1024;
 const IGNORED_WORKSPACE_ENTRIES = new Set([".git", "node_modules", ".DS_Store"]);
 const MAX_PROGRAM_RUNTIME_MS = 30_000;
 const MAX_PROGRAM_OUTPUT_CHARS = 100_000;
+const MAX_PDF_HTML_BYTES = 50 * 1024 * 1024;
 
 function runtimeEnvironment(root) {
   const searchPath = [
@@ -133,7 +134,7 @@ async function runWorkspaceProgram(root, relativePath) {
   const target = resolveWorkspacePath(root, relativePath);
   const stats = await fs.lstat(target);
   if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAX_WORKSPACE_FILE_BYTES) {
-    throw new Error("TeachIt can run regular source files up to 2 MB from the selected project folder.");
+    throw new Error("Zenvas can run regular source files up to 2 MB from the selected project folder.");
   }
   const realTarget = await fs.realpath(target);
   const relative = path.relative(root, realTarget);
@@ -197,14 +198,14 @@ async function runWorkspaceProgram(root, relativePath) {
     args = [target];
     displayCommand = `tsx ${fileName}`;
   } else {
-    throw new Error(`TeachIt can edit .${extension || "unknown"} files, but does not have a run command for that language yet.`);
+    throw new Error(`Zenvas can edit .${extension || "unknown"} files, but does not have a run command for that language yet.`);
   }
 
   try {
     const command = await findExecutable(candidates, env);
     if (!command) {
       const expected = candidates.join(" or ");
-      throw new Error(`Cannot run ${fileName}: install ${expected} and make it available on PATH, then restart TeachIt.`);
+      throw new Error(`Cannot run ${fileName}: install ${expected} and make it available on PATH, then restart Zenvas.`);
     }
     if (tempDirectory) {
       const compiled = await runProcess(command, args, { cwd: sourceDirectory, env });
@@ -287,7 +288,7 @@ async function getWorkspaceSnapshot(root) {
 async function readWorkspaceFile(root, relativePath) {
   const target = resolveWorkspacePath(root, relativePath);
   const stats = await fs.lstat(target);
-  if (!stats.isFile() || stats.size > MAX_WORKSPACE_FILE_BYTES) throw new Error("TeachIt can edit text files up to 2 MB.");
+  if (!stats.isFile() || stats.size > MAX_WORKSPACE_FILE_BYTES) throw new Error("Zenvas can edit text files up to 2 MB.");
   const realTarget = await fs.realpath(target);
   const relative = path.relative(root, realTarget);
   if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("That file is outside the selected project folder.");
@@ -298,7 +299,7 @@ async function readWorkspaceDocument(root, relativePath) {
   const target = resolveWorkspacePath(root, relativePath);
   const stats = await fs.lstat(target);
   if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAX_DOCUMENT_PREVIEW_BYTES) {
-    throw new Error("TeachIt can preview regular PDF and Office files up to 50 MB.");
+    throw new Error("Zenvas can preview regular PDF and Office files up to 50 MB.");
   }
   const realTarget = await fs.realpath(target);
   const relative = path.relative(root, realTarget);
@@ -325,7 +326,7 @@ ipcMain.handle("teachit:workspace-close", async (event) => {
 ipcMain.handle("teachit:workspace-select", async (event) => {
   if (!isMainWindow(event.sender)) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "Choose a TeachIt code project folder",
+    title: "Choose a Zenvas code project folder",
     properties: ["openDirectory", "createDirectory"],
   });
   if (result.canceled || !result.filePaths[0]) return null;
@@ -335,36 +336,36 @@ ipcMain.handle("teachit:workspace-select", async (event) => {
 });
 
 ipcMain.handle("teachit:workspace-read", async (event, relativePath) => {
-  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to Zenvas.");
   const root = await getWorkspaceRoot();
   if (!root) throw new Error("Choose a project folder first.");
   return readWorkspaceFile(root, relativePath);
 });
 
 ipcMain.handle("teachit:workspace-read-document", async (event, relativePath) => {
-  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to Zenvas.");
   const root = await getWorkspaceRoot();
   if (!root) throw new Error("Choose a project folder first.");
   return readWorkspaceDocument(root, relativePath);
 });
 
 ipcMain.handle("teachit:workspace-run", async (event, relativePath) => {
-  if (!isMainWindow(event.sender)) throw new Error("Code execution is available only to TeachIt.");
+  if (!isMainWindow(event.sender)) throw new Error("Code execution is available only to Zenvas.");
   const root = await getWorkspaceRoot();
   if (!root) throw new Error("Choose a project folder first.");
   return runWorkspaceProgram(root, relativePath);
 });
 
 ipcMain.handle("teachit:workspace-write", async (event, relativePath, contents) => {
-  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to Zenvas.");
   if (typeof contents !== "string" || Buffer.byteLength(contents, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
-    throw new Error("TeachIt can save text files up to 2 MB.");
+    throw new Error("Zenvas can save text files up to 2 MB.");
   }
   const root = await getWorkspaceRoot();
   if (!root) throw new Error("Choose a project folder first.");
   const target = resolveWorkspacePath(root, relativePath);
   const stats = await fs.lstat(target);
-  if (!stats.isFile() || stats.isSymbolicLink()) throw new Error("TeachIt can only save regular files in the project folder.");
+  if (!stats.isFile() || stats.isSymbolicLink()) throw new Error("Zenvas can only save regular files in the project folder.");
   const realTarget = await fs.realpath(target);
   const relative = path.relative(root, realTarget);
   if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("That file is outside the selected project folder.");
@@ -373,7 +374,7 @@ ipcMain.handle("teachit:workspace-write", async (event, relativePath, contents) 
 });
 
 ipcMain.handle("teachit:workspace-create", async (event, name) => {
-  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to TeachIt.");
+  if (!isMainWindow(event.sender)) throw new Error("Workspace access is available only to Zenvas.");
   if (typeof name !== "string" || path.basename(name) !== name || !/^[\w][\w .()-]*\.(html?|css|scss|sass|less|mjs|cjs|jsx|tsx?|js|json|markdown|md|txt|pyw?|c|h|cc|cpp|cxx|hpp|java|go|rs|php|sql|ya?ml|xml|svg|vue|rb|sh|bash|toml|ini|kts?|swift|scala|pl|lua|r|exs?|erl|hrl|clj|cljs|cljc|elm|lhs?|fsx?|vb|cs|dart)$/i.test(name)) {
     throw new Error("Use a simple source filename, such as main.py, app.js, or main.cpp.");
   }
@@ -381,6 +382,53 @@ ipcMain.handle("teachit:workspace-create", async (event, name) => {
   if (!root) throw new Error("Choose a project folder first.");
   await fs.writeFile(path.join(root, name), "", { encoding: "utf8", flag: "wx" });
   return getWorkspaceSnapshot(root);
+});
+
+ipcMain.handle("teachit:export-page-pdf", async (event, html, suggestedName, landscape) => {
+  if (!isMainWindow(event.sender)) throw new Error("PDF export is available only from Zenvas.");
+  if (typeof html !== "string" || Buffer.byteLength(html, "utf8") > MAX_PDF_HTML_BYTES) {
+    throw new Error("This whiteboard page is too large to export as a PDF.");
+  }
+
+  const baseName = typeof suggestedName === "string"
+    ? path.basename(suggestedName).replace(/[\\/:*?\"<>|\u0000-\u001f]/g, "-").trim().replace(/\.pdf$/i, "")
+    : "Whiteboard";
+  const fileName = `${baseName || "Whiteboard"}.pdf`;
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Save whiteboard page as PDF",
+    defaultPath: path.join(app.getPath("documents"), fileName),
+    buttonLabel: "Save PDF",
+    filters: [{ name: "PDF", extensions: ["pdf"] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+
+  const destination = result.filePath.toLowerCase().endsWith(".pdf")
+    ? result.filePath
+    : `${result.filePath.replace(/\.[^./\\]+$/, "")}.pdf`;
+  const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "zenvas-pdf-"));
+  const temporaryHtmlPath = path.join(temporaryDirectory, "page.html");
+  let pdfWindow;
+  try {
+    pdfWindow = new BrowserWindow({
+      show: false,
+      width: 1200,
+      height: 900,
+      webPreferences: { contextIsolation: true, sandbox: true },
+    });
+    await fs.writeFile(temporaryHtmlPath, html, "utf8");
+    await pdfWindow.loadFile(temporaryHtmlPath);
+    const pdf = await pdfWindow.webContents.printToPDF({
+      pageSize: "A4",
+      landscape: Boolean(landscape),
+      printBackground: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    });
+    await fs.writeFile(destination, pdf);
+    return true;
+  } finally {
+    if (pdfWindow && !pdfWindow.isDestroyed()) pdfWindow.destroy();
+    await fs.rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 function isMainWindow(webContents) {
@@ -399,7 +447,7 @@ function setRecordingTarget() {
       const appSource = sources.find((source) => source.id === expectedId);
       callback(appSource ? { video: appSource } : null);
     } catch (error) {
-      console.error("Could not capture the TeachIt window.", error);
+      console.error("Could not capture the Zenvas window.", error);
       callback(null);
     }
   });
@@ -432,12 +480,12 @@ function closeRecordingWriter() {
 ipcMain.handle("teachit:recording-start", async (event, mimeType) => {
   if (!isMainWindow(event.sender) || recordingWriter) return { error: "A recording is already active." };
   if (typeof mimeType !== "string" || !mimeType.startsWith("video/mp4")) {
-    return { error: "TeachIt recording is configured for MP4 video." };
+    return { error: "Zenvas recording is configured for MP4 video." };
   }
   const timestamp = new Date().toISOString().replace(/[T:]/g, "-").replace(/\.\d+Z$/, "Z");
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: "Save TeachIt recording",
-    defaultPath: path.join(app.getPath("videos"), `TeachIt-Recording-${timestamp}.mp4`),
+    title: "Save Zenvas recording",
+    defaultPath: path.join(app.getPath("videos"), `Zenvas-Recording-${timestamp}.mp4`),
     filters: [{ name: "MPEG-4 Video", extensions: ["mp4"] }],
   });
   if (result.canceled || !result.filePath) return { cancelled: true };
@@ -454,7 +502,7 @@ ipcMain.handle("teachit:recording-start", async (event, mimeType) => {
 });
 
 ipcMain.handle("teachit:recording-chunk", async (event, data) => {
-  if (!isMainWindow(event.sender) || !recordingWriter) throw new Error("No TeachIt recording is active.");
+  if (!isMainWindow(event.sender) || !recordingWriter) throw new Error("No Zenvas recording is active.");
   const writer = recordingWriter;
   if (!writer.write(Buffer.from(data))) await once(writer, "drain");
 });
