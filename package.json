@@ -10,6 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "desktop": "npm run build && electron .",
     "desktop:mac": "npm run build && electron-builder --mac dir dmg",
+    "desktop:win": "npm run build && electron-builder --win nsis",
+    "desktop:linux": "npm run build && electron-builder --linux AppImage deb",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
@@ -56,6 +58,21 @@
         "dmg"
       ],
       "category": "public.app-category.graphics-design"
+    },
+    "win": {
+      "icon": "assets/zenvas-icon.ico",
+      "target": ["nsis"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "icon": "assets/zenvas-icon.png",
+      "category": "Graphics",
+      "target": ["AppImage", "deb"]
     },
     "protocols": [
       {
