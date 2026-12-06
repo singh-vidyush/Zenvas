@@ -2,6 +2,10 @@
   "name": "zenvas",
   "private": true,
   "version": "1.0.0",
+  "author": {
+    "name": "Vidyush Singh",
+    "email": "118812815+singh-vidyush@users.noreply.github.com"
+  },
   "type": "module",
   "description": "Zenvas offline whiteboard for teaching, sketching, and visual thinking",
   "main": "electron/main.cjs",
