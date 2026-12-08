@@ -324,7 +324,7 @@ export function CodeWorkspace({
 
   useEffect(() => {
     if (!bridge) {
-      setMessage("File access is available in the Zenvas desktop app.");
+      setMessage("File access is available in the Zenvas Mac app.");
       return;
     }
     void bridge.getCurrentWorkspace().then((snapshot) => {

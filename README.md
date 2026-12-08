@@ -5,7 +5,7 @@
 
   <p>
     <a href="https://github.com/singh-vidyush/Zenvas/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
-    <img alt="macOS, Windows, and Linux supported" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-desktop-45d6b5?style=for-the-badge&labelColor=171923">
+    <img alt="macOS supported" src="https://img.shields.io/badge/macOS-Apple%20Silicon-45d6b5?style=for-the-badge&labelColor=171923">
     <img alt="Open source" src="https://img.shields.io/badge/Open%20source-Contributions%20welcome-ff9d72?style=for-the-badge&labelColor=171923">
   </p>
 
@@ -28,9 +28,9 @@ Zenvas also includes a lightweight code workspace with a file browser, editor, a
 
 ## Platform support
 
-Zenvas targets macOS, Windows, and Linux from the same lightweight Electron app. macOS builds can be created on a Mac; Windows and Linux installers are built on native GitHub Actions runners so each platform receives its own package. The app is not code-signed/notarized on macOS or code-signed on Windows, so those operating systems may show first-run security prompts.
+**macOS is supported today**, with an Apple Silicon build. The current app is not code-signed or notarized, so macOS may ask you to confirm before opening it.
 
-The Windows package is an NSIS installer (`.exe`). Linux builds include an AppImage and Debian package (`.deb`). AppImage and `.deb` builds are produced on Ubuntu; the Windows installer is produced on Windows.
+**Windows is not packaged or verified yet.** Windows packaging, media capture, and file-opening support are tracked in the [Windows support issues](https://github.com/singh-vidyush/Zenvas/issues).
 
 ## Get started
 
@@ -55,11 +55,11 @@ To build the macOS app and disk image on a Mac:
 npm run desktop:mac
 ```
 
-On Windows, run `npm run desktop:win` to create an NSIS installer. On Linux, run `npm run desktop:linux` to create AppImage and `.deb` packages. Builds are written to `release/` and use the architecture of the native build machine. Pushing to `main` also starts the cross-platform packaging workflow; the Windows and Linux installers are available as workflow artifacts when it finishes.
+Builds are written to `release/`. The current build script targets the Mac architecture of the machine doing the build.
 
 ## Recording and privacy
 
-Zenvas captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled. Screen recording, camera, and microphone permissions depend on the operating system; macOS may require enabling them in Privacy & Security settings.
+Zenvas captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled, and macOS requests screen recording, camera, and microphone access when needed.
 
 ## Contributing
 
