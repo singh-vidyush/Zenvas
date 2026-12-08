@@ -235,8 +235,8 @@ function formatRecorderError(error: unknown, purpose: "camera" | "recording" = "
   const name = error instanceof Error ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
     return purpose === "camera"
-      ? "Camera access is blocked. Allow Zenvas in System Settings → Privacy & Security → Camera, then restart Zenvas."
-      : "Recording permission was denied. Allow Zenvas to use Screen Recording and Microphone in macOS Privacy & Security settings.";
+      ? "Camera access is blocked. Allow Zenvas to use the camera in your system privacy settings, then restart Zenvas."
+      : "Recording permission was denied. Check Zenvas's screen recording and microphone permissions in your system settings, then try again.";
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
     return purpose === "camera" ? "Zenvas couldn't find a camera. Check that a camera is connected." : "Zenvas couldn't find a microphone or camera device.";
@@ -287,7 +287,7 @@ export default function App() {
       return;
     }
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable in this Zenvas session. Restart the Mac app and try again.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is unavailable in this Zenvas session. Restart the desktop app and try again.");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
@@ -337,7 +337,7 @@ export default function App() {
   const startRecording = async () => {
     const desktop = getDesktopBridge();
     if (!desktop) {
-      setRecordingNotice("Screen recording is available in the Zenvas Mac app.");
+      setRecordingNotice("Screen recording is available in the Zenvas desktop app.");
       return;
     }
     setRecordingNotice("");

@@ -53,11 +53,7 @@ function runtimeEnvironment(root) {
   const searchPath = [
     ...(process.env.PATH ?? "").split(path.delimiter),
     path.join(root, "node_modules", ".bin"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-    "/Library/Frameworks/Python.framework/Versions/Current/bin",
+    ...(process.platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : []),
   ].filter(Boolean);
   return {
     ...process.env,
@@ -70,12 +66,17 @@ async function findExecutable(candidates, env) {
   const searchPath = (env.PATH ?? "").split(path.delimiter);
   for (const candidate of candidates) {
     for (const directory of searchPath) {
-      const target = path.join(directory, candidate);
-      try {
-        await fs.access(target, require("node:fs").constants.X_OK);
-        return target;
-      } catch {
-        // Keep checking the remaining common runtime locations.
+      const names = process.platform === "win32" && !path.extname(candidate)
+        ? [`${candidate}.exe`, candidate]
+        : [candidate];
+      for (const name of names) {
+        const target = path.join(directory, name);
+        try {
+          await fs.access(target, process.platform === "win32" ? undefined : require("node:fs").constants.X_OK);
+          return target;
+        } catch {
+          // Keep checking the remaining common runtime locations.
+        }
       }
     }
   }
@@ -166,17 +167,17 @@ async function runWorkspaceProgram(root, relativePath) {
     candidates = ["clang", "gcc"];
     displayCommand = `clang -std=c17 ${fileName} && run`;
     tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
-    args = ["-std=c17", target, "-o", path.join(tempDirectory, "program")];
+    args = ["-std=c17", target, "-o", path.join(tempDirectory, process.platform === "win32" ? "program.exe" : "program")];
   } else if (["cc", "cpp", "cxx"].includes(extension)) {
     candidates = ["clang++", "g++"];
     displayCommand = `clang++ -std=c++17 ${fileName} && run`;
     tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
-    args = ["-std=c++17", target, "-o", path.join(tempDirectory, "program")];
+    args = ["-std=c++17", target, "-o", path.join(tempDirectory, process.platform === "win32" ? "program.exe" : "program")];
   } else if (extension === "rs") {
     candidates = ["rustc"];
     displayCommand = `rustc ${fileName} && run`;
     tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "teachit-run-"));
-    args = [target, "-o", path.join(tempDirectory, "program")];
+    args = [target, "-o", path.join(tempDirectory, process.platform === "win32" ? "program.exe" : "program")];
   } else if (extension === "rb") {
     candidates = ["ruby"];
     args = [target];
@@ -212,7 +213,7 @@ async function runWorkspaceProgram(root, relativePath) {
       if (compiled.exitCode !== 0 || compiled.timedOut) {
         return { ...compiled, command: displayCommand };
       }
-      const executable = path.join(tempDirectory, "program");
+      const executable = path.join(tempDirectory, process.platform === "win32" ? "program.exe" : "program");
       const executed = await runProcess(executable, [], { cwd: root, env });
       return {
         ...executed,
@@ -555,6 +556,7 @@ async function createWindow() {
     minWidth: 800,
     minHeight: 600,
     title: "Zenvas",
+    icon: path.join(__dirname, "zenvas-icon.png"),
     backgroundColor: "#f8f9fa",
     webPreferences: {
       contextIsolation: true,

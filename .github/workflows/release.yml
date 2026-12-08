@@ -1,0 +1,184 @@
+name: Build and draft desktop release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  check-release:
+    runs-on: ubuntu-latest
+    outputs:
+      assets-present: ${{ steps.check.outputs.assets-present }}
+    steps:
+      - name: Skip when a complete release already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected=(
+            "Zenvas-macOS-arm64.dmg"
+            "Zenvas-Windows-x64-Setup.exe"
+            "Zenvas-Linux-x64.AppImage"
+            "Zenvas-Linux-x64.deb"
+          )
+
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > /tmp/release-assets.txt 2>/dev/null; then
+            complete=true
+            for asset in "${expected[@]}"; do
+              if ! grep -Fxq "$asset" /tmp/release-assets.txt; then
+                complete=false
+              fi
+            done
+            if [ "$complete" = true ]; then
+              echo "assets-present=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "assets-present=false" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: check-release
+    if: needs.check-release.outputs.assets-present != 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify tag matches app version
+        run: test "${GITHUB_REF_NAME#v}" = "$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm run build
+      - name: Build macOS arm64 disk image
+        run: npx electron-builder --mac dmg --arm64 --publish never
+      - name: Prepare release asset
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          mkdir -p release-assets
+          cp "release/Zenvas-${version}-arm64.dmg" release-assets/Zenvas-macOS-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/Zenvas-macOS-arm64.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: check-release
+    if: needs.check-release.outputs.assets-present != 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify tag matches app version
+        shell: pwsh
+        run: |
+          $version = node -p 'require("./package.json").version'
+          if ($env:GITHUB_REF_NAME.TrimStart('v') -ne $version) { throw "Tag version does not match package.json ($version)" }
+      - run: npm ci
+      - run: npm run build
+      - name: Build Windows x64 installer
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Prepare release asset
+        shell: pwsh
+        run: |
+          $version = node -p 'require("./package.json").version'
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Copy-Item "release/Zenvas Setup $version.exe" release-assets/Zenvas-Windows-x64-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/Zenvas-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    needs: check-release
+    if: needs.check-release.outputs.assets-present != 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify tag matches app version
+        run: test "${GITHUB_REF_NAME#v}" = "$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm run build
+      - name: Build Linux x64 packages
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
+      - name: Prepare release assets
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          mkdir -p release-assets
+          cp "release/Zenvas-${version}.AppImage" release-assets/Zenvas-Linux-x64.AppImage
+          cp "release/zenvas_${version}_amd64.deb" release-assets/Zenvas-Linux-x64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            release-assets/Zenvas-Linux-x64.AppImage
+            release-assets/Zenvas-Linux-x64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  draft-release:
+    needs: [check-release, macos, windows, linux]
+    if: needs.check-release.outputs.assets-present != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Create or update draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          notes="$(mktemp)"
+          cat > "$notes" <<EOF
+          ## Zenvas ${version}
+
+          Cross-platform desktop release for Apple Silicon macOS and x64 Windows/Linux.
+
+          ### Downloads
+          - macOS (arm64): `Zenvas-macOS-arm64.dmg`
+          - Windows (x64): `Zenvas-Windows-x64-Setup.exe`
+          - Linux (x64): `Zenvas-Linux-x64.AppImage` or `Zenvas-Linux-x64.deb`
+
+          macOS and Windows builds are unsigned. See the README for first-run instructions.
+          EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --draft \
+              --verify-tag \
+              --title "Zenvas ${version}" \
+              --notes-file "$notes"
+          fi
