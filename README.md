@@ -113,7 +113,7 @@ Zenvas currently does not sync content between devices or provide shared online 
 ## Help and community
 
 - Found a bug? [Open an issue](https://github.com/singh-vidyush/Zenvas/issues/new/choose) with your operating system and steps to reproduce it.
-- Have a feature idea? [Start a discussion](https://github.com/singh-vidyush/Zenvas/discussions) or open an issue.
+- Have a feature idea? [Suggest it in an issue](https://github.com/singh-vidyush/Zenvas/issues/new).
 - Want to improve Zenvas? Read [CONTRIBUTE.md](CONTRIBUTE.md) before sending a change.
 - Need help using the app? Start with the [user guide](DOCUMENTATION.md).
 
