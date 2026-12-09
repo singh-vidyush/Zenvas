@@ -36,7 +36,6 @@ protocol.registerSchemesAsPrivileged([
 
 const appRoot = path.resolve(app.getAppPath(), "dist");
 let mainWindow;
-let windowReady = false;
 let recordingWriter;
 let recordingPath;
 let selectedWorkspacePath;
@@ -566,9 +565,6 @@ async function createWindow() {
     },
   });
 
-  mainWindow.webContents.on("did-finish-load", () => {
-    windowReady = true;
-  });
   await mainWindow.loadURL("whiteboard://app/index.html");
 }
 
@@ -587,7 +583,6 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) {
-    windowReady = false;
     createWindow();
   }
 });
