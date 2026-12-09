@@ -21,6 +21,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/screenshots/zenvas-workspace.png" alt="Zenvas whiteboard with its drawing toolbar, canvas add-ons, overview map, and zoom controls" width="100%">
+</p>
+
 ## A workspace that feels like a blank page
 
 Zenvas is an offline-first desktop whiteboard with a lightweight code workspace beside it. Sketch a lesson, map out a project, try a code example, or record an explanation—all in one place.
@@ -36,6 +40,35 @@ The app is designed to work locally on your computer. Your canvas is saved on yo
 More canvas tools include a temporary red pointer, tables, checklists, smart connectors, automatic object arrangement, pan and zoom, an overview map, and Jump to object. Choose light or dark mode to suit your workspace.
 
 See the [beginner-friendly user guide](DOCUMENTATION.md) for step-by-step instructions and current limits.
+
+## Take a closer look
+
+<table>
+  <tr>
+    <th align="left">Drawing toolbar</th>
+    <th align="left">Quick actions</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/zenvas-toolbar.png" alt="Whiteboard drawing tools, selection, undo, and redo" width="100%"></td>
+    <td><img src="docs/screenshots/zenvas-actions.png" alt="Zenvas dark mode, Code Space, camera, and recording buttons" width="100%"></td>
+  </tr>
+  <tr>
+    <td>Pick a drawing tool, select objects, and undo or redo changes from the top toolbar.</td>
+    <td>Open Code Space, turn on the camera preview, or start a recording from the header.</td>
+  </tr>
+  <tr>
+    <th align="left">Overview and navigation</th>
+    <th align="left">Canvas tools</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/zenvas-overview.png" alt="Overview map, viewport, and canvas zoom controls" width="100%"></td>
+    <td><img src="docs/screenshots/zenvas-addons.png" alt="Jump to object and the vertical canvas add-ons toolbar" width="100%"></td>
+  </tr>
+  <tr>
+    <td>See the current viewport in context, then zoom, rotate, or reset your view.</td>
+    <td>Reach Jump to object and the additional canvas tools from the right side of the board.</td>
+  </tr>
+</table>
 
 ## Download Zenvas
 
