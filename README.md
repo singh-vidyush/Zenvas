@@ -1,95 +1,122 @@
 <div align="center">
-  <img src="public/zenvas-mark.svg" alt="Zenvas logo" width="112" height="112">
-  <h1>zenvas</h1>
-  <p><strong>Think visually. Work offline.</strong><br>An offline whiteboard for teaching, sketching, and organizing ideas.</p>
+  <img src="public/zenvas-mark.svg" alt="Zenvas logo" width="96" height="96">
+  <h1>Zenvas</h1>
+  <p><strong>Think visually. Work offline.</strong><br>A calm desktop space for whiteboards, code, and ideas.</p>
 
   <p>
-    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-macOS-arm64.dmg"><img alt="Download Zenvas for macOS (Apple Silicon)" src="https://img.shields.io/badge/Download-macOS%20(Apple%20Silicon)-14213D?style=for-the-badge&logo=apple&logoColor=white"></a>
-    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Windows-x64-Setup.exe"><img alt="Download Zenvas for Windows (x64)" src="https://img.shields.io/badge/Download-Windows%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Linux-x64.AppImage"><img alt="Download Zenvas for Linux (x64 AppImage)" src="https://img.shields.io/badge/Download-Linux%20(x64)-E95420?style=for-the-badge&logo=linux&logoColor=white"></a>
-    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Linux-x64.deb"><img alt="Download Zenvas for Debian or Ubuntu (x64)" src="https://img.shields.io/badge/Download-Debian%20%2F%20Ubuntu%20(.deb)-A81D33?style=for-the-badge&logo=debian&logoColor=white"></a>
+    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-macOS-arm64.dmg"><img alt="Download for macOS Apple silicon" src="https://img.shields.io/badge/Download-macOS%20(Apple%20silicon)-14213D?style=for-the-badge&logo=apple&logoColor=white"></a>
+    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Windows-x64-Setup.exe"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Download-Windows%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Linux-x64.AppImage"><img alt="Download for Linux x64 AppImage" src="https://img.shields.io/badge/Download-Linux%20(x64)-E95420?style=for-the-badge&logo=linux&logoColor=white"></a>
+    <a href="https://github.com/singh-vidyush/Zenvas/releases/latest/download/Zenvas-Linux-x64.deb"><img alt="Download for Debian and Ubuntu x64" src="https://img.shields.io/badge/Download-Debian%20%2F%20Ubuntu%20(.deb)-A81D33?style=for-the-badge&logo=debian&logoColor=white"></a>
   </p>
 
   <p>
-    <a href="https://github.com/singh-vidyush/Zenvas/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
-    <img alt="macOS, Windows, and Linux supported" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-desktop-45d6b5?style=for-the-badge&labelColor=171923">
-    <img alt="Open source" src="https://img.shields.io/badge/Open%20source-Contributions%20welcome-ff9d72?style=for-the-badge&labelColor=171923">
+    <a href="https://github.com/singh-vidyush/Zenvas/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-7c5cff?style=for-the-badge&labelColor=171923"></a>
+    <img alt="macOS, Windows, and Linux desktop app" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-desktop-45d6b5?style=for-the-badge&labelColor=171923">
+    <a href="https://github.com/singh-vidyush/Zenvas/issues"><img alt="Suggestions and bug reports welcome" src="https://img.shields.io/badge/Ideas%20%26%20bugs-welcome-ff9d72?style=for-the-badge&labelColor=171923"></a>
   </p>
 
-  <p><a href="#get-started">Get started</a> · <a href="#features">Features</a> · <a href="#contributing">Contribute</a></p>
+  <p><a href="#get-started">Get started</a> · <a href="#what-you-can-do">Features</a> · <a href="DOCUMENTATION.md">User guide</a> · <a href="CONTRIBUTE.md">Contribute</a></p>
 </div>
 
 ---
 
-## Your canvas, ready for class
+## A workspace that feels like a blank page
 
-Zenvas is an offline desktop whiteboard built around an open canvas, with a code workspace beside it. Sketch ideas, explain concepts, and record a walkthrough—all in one local app.
+Zenvas is an offline-first desktop whiteboard with a lightweight code workspace beside it. Sketch a lesson, map out a project, try a code example, or record an explanation—all in one place.
 
-## Features
+The app is designed to work locally on your computer. Your canvas is saved on your device, and code stays in the folder you choose. Zenvas does not require an account or cloud sync.
 
-| Draw | Navigate | Present |
+## What you can do
+
+| Whiteboard | Code space | Share and explain |
 | --- | --- | --- |
-| Freehand drawing, shapes, arrows, text, grouping, and undo/redo. | Pan and zoom around the canvas, rotate your view, and use the Overview map or Jump to object list to navigate. | Record the app window to MP4 with microphone audio and an optional movable, resizable camera preview. |
+| Draw freely, add shapes, arrows, text, sticky notes, images, audio, and video. Select, move, resize, group, undo, and redo objects. | Open a project folder, edit files with syntax highlighting, and preview supported documents. Run selected languages using tools installed on your computer. | Save a whiteboard page as PDF or record the Zenvas window to MP4 with microphone audio and an optional camera view. |
 
-Zenvas also includes a lightweight code workspace with a file browser, editor, and preview for supported languages. Switch the whole app between light and dark mode with one click. Open PDF, DOCX, and PPTX files from the workspace to preview them locally; presentations include slide navigation.
+More canvas tools include a temporary red pointer, tables, checklists, smart connectors, automatic object arrangement, pan and zoom, an overview map, and Jump to object. Choose light or dark mode to suit your workspace.
 
-## Install Zenvas
+See the [beginner-friendly user guide](DOCUMENTATION.md) for step-by-step instructions and current limits.
 
-The release builds target Apple Silicon (`arm64`) on macOS and x64 on Windows and Linux. The macOS app and Windows installer are currently unsigned, so the first launch may show an operating-system security warning.
+## Download Zenvas
 
-### macOS (Apple Silicon)
+Choose the installer for your computer from the buttons above or visit [all Zenvas releases](https://github.com/singh-vidyush/Zenvas/releases).
 
-1. Download `Zenvas-macOS-arm64.dmg`, open it, and drag Zenvas into Applications.
-2. On first launch, Control-click Zenvas in Applications and choose **Open**, then confirm. If macOS blocks it, open **System Settings → Privacy & Security** and choose **Open Anyway** for Zenvas.
+| System | Available build | Notes |
+| --- | --- | --- |
+| macOS | Apple silicon (arm64) DMG | Intel Macs are not currently supported by the release build. |
+| Windows | 64-bit (x64) installer | |
+| Linux | 64-bit (x64) AppImage or Debian package | The `.deb` package is for Debian- and Ubuntu-based systems. |
 
-### Windows (x64)
+### First launch and security prompts
 
-1. Download and run `Zenvas-Windows-x64-Setup.exe`.
-2. If Microsoft Defender SmartScreen warns that the publisher is unknown, choose **More info → Run anyway** only if you downloaded Zenvas from this repository’s Releases page.
+The macOS and Windows installers are currently unsigned. Because of that, your computer may show a warning the first time you open Zenvas.
 
-### Linux (x64)
-
-- **AppImage:** Download `Zenvas-Linux-x64.AppImage`, make it executable with `chmod +x Zenvas-Linux-x64.AppImage`, then run it.
-- **Debian or Ubuntu:** Download `Zenvas-Linux-x64.deb`, then install it with `sudo apt install ./Zenvas-Linux-x64.deb`.
+- **macOS:** Open the DMG and drag Zenvas to Applications. If Gatekeeper blocks it, Control-click Zenvas in Applications, choose **Open**, and confirm. Only continue if you downloaded it from the official Zenvas release page.
+- **Windows:** Run the installer. If Microsoft Defender SmartScreen displays an unknown-publisher warning, choose **More info → Run anyway** only if you downloaded the installer from this repository.
+- **Linux AppImage:** Make the downloaded file executable, then open it:
+  ```sh
+  chmod +x Zenvas-Linux-x64.AppImage
+  ./Zenvas-Linux-x64.AppImage
+  ```
+- **Debian or Ubuntu:** In a terminal in the download folder, install the package:
+  ```sh
+  sudo apt install ./Zenvas-Linux-x64.deb
+  ```
 
 ## Get started
 
-You’ll need a recent version of Node.js and npm.
+### Run Zenvas from source
+
+To work on Zenvas, install a recent [Node.js LTS release](https://nodejs.org/) with npm, then run:
 
 ```sh
 git clone https://github.com/singh-vidyush/Zenvas.git
 cd Zenvas
 npm ci
-npm run dev
-```
-
-To run the desktop app during development:
-
-```sh
 npm run desktop
 ```
 
-To build the macOS app and disk image on a Mac:
+To open the web development view in a browser instead, use `npm run dev`. This browser view is useful while editing the interface; desktop-only features such as screen recording need the desktop app.
+
+### Build an installer
+
+Build on the operating system you are targeting:
 
 ```sh
-npm run desktop:mac
+npm run desktop:mac    # macOS disk image (run on a Mac)
+npm run desktop:win    # Windows installer (run on Windows)
+npm run desktop:linux  # Linux AppImage and .deb (run on Linux)
 ```
 
-On Windows, run `npm run desktop:win` to create an NSIS installer. On Linux, run `npm run desktop:linux` to create AppImage and `.deb` packages. Builds are written to `release/` and use the architecture of the native build machine. Pushing a version tag such as `v1.1.0` starts the cross-platform release workflow, which creates a draft release with the platform installers attached for review.
+Build outputs go into `release/`. For release tagging and automation details, see [CONTRIBUTE.md](CONTRIBUTE.md).
 
-## Recording and privacy
+## Your first few minutes
 
-Zenvas captures its own app window, not the whole desktop. Recordings go where you choose. The camera preview is off until enabled. Screen recording, camera, and microphone permissions depend on the operating system; macOS may require enabling them in Privacy & Security settings.
+1. Open Zenvas and start drawing on the canvas.
+2. Pick a tool from the toolbar: draw, text, a shape, an arrow, or the temporary pointer.
+3. Use the selection tool to move or resize an object. Hold Shift or drag on empty canvas to select several items, then group them.
+4. Pan or zoom to move around your board. Use **Overview** to see the whole canvas or **Jump to object** to find a particular item.
+5. Switch to Code Space when you want to open a local project.
+6. Use the PDF button to save the current whiteboard page, or **Record** to create a walkthrough.
 
-## Contributing
+The full [user guide](DOCUMENTATION.md) covers tools, keyboard shortcuts, code previews, recording, and troubleshooting.
 
-Zenvas is free and open source, and contributions are welcome. Bug reports, feature ideas, documentation updates, and pull requests all help. Please open an [issue](https://github.com/singh-vidyush/Zenvas/issues) before larger changes so we can align on the approach.
+## Privacy and local files
 
-1. Fork the repository and create a branch.
-2. Install dependencies with `npm ci`.
-3. Make your change and run `npm run build`.
-4. Open a pull request with a clear summary and, where useful, screenshots or reproduction steps.
+- Whiteboard content is saved locally on your computer.
+- Code Space works with a project folder that you select; edits are saved back to that folder.
+- PDF exports and recordings are written to the location you choose.
+- Camera, microphone, and screen-recording permissions are requested only for the related features.
+
+Zenvas currently does not sync content between devices or provide shared online boards. Back up important work using your usual file-backup tools.
+
+## Help and community
+
+- Found a bug? [Open an issue](https://github.com/singh-vidyush/Zenvas/issues/new/choose) with your operating system and steps to reproduce it.
+- Have a feature idea? [Start a discussion](https://github.com/singh-vidyush/Zenvas/discussions) or open an issue.
+- Want to improve Zenvas? Read [CONTRIBUTE.md](CONTRIBUTE.md) before sending a change.
+- Need help using the app? Start with the [user guide](DOCUMENTATION.md).
 
 ## License
 
-Zenvas is released under the [MIT License](LICENSE).
+Zenvas is open source under the [MIT License](LICENSE).
